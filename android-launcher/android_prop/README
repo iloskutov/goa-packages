@@ -1,0 +1,29 @@
+Android system properties
+
+The server 'android_prop' holds one set of Android system properties for all
+programs that 'android_loader' runs and serves it as Android_property session.
+At start it takes the defaults from a getprop listing (the file of the
+'defaults' node), then the 'property' nodes of its config, then the persist
+file (of the 'persist' node), to which it writes the 'persist.*' properties.
+A 'policy' per client lists the properties it may set ('allow' nodes with
+'name' or 'prefix'); 'ro.*' properties can be set once only. The clients of
+one policy together can create at most 256 properties, the server keeps at
+most 32 policies apart. A client with 'watch: yes' in its policy gets every
+change in order, the way Android's init watches properties:
+
+! config | permissive: no
+! + defaults | file: /etc/getprop.txt
+! + property | name: ro.boot.slot_suffix | value: _a
+! + persist  | file: /data/property/persistent
+! + policy | label_prefix: cbd
+!   + allow | prefix: vendor.cbd.
+! + policy | label: modem_orchestrator -> properties | watch: yes
+!   + allow | prefix:
+! + vfs ...
+! + libc | stdout: /dev/log | stderr: /dev/log
+
+The property table is a dataspace mapped read-only by the clients, which read it
+without RPCs, as bionic reads its property area. The library 'android_prop'
+holds the table, the change queue, the policy, and the persist file, the api
+the session and 'try_connection.h', a session request that reports a denial
+instead of blocking.
