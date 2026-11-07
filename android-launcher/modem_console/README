@@ -1,0 +1,23 @@
+Console front end of the modem
+
+The component 'modem_console' is the smallest front end of a modem that
+offers Genode's modem interface, e.g. 'rild_modem': it writes the modem's
+config as report "config" and follows its state as ROM "state". It switches
+the modem on, accepts every incoming call, and logs every received SMS once,
+which it then acknowledges. It also logs the changes of power, SIM, network
+registration, and call:
+
+! modem_console: SIM: yes
+! modem_console: network: registered NXM lte
+! modem_console: call: incoming +41...
+! modem_console: accepting the call of +41...
+! modem_console: SMS from +41... at 2026-11-07T21:39:21Z: hallo
+
+Config, both attributes optional:
+
+! config | pin: 1234 | attach_apn: internet
+
+:pin: The PIN of the SIM.
+:attach_apn: The APN of the initial attach to an LTE network.
+
+The scenario 'modem_stack_pixel' of 'repos/pixel' runs it on the Pixel 7.
