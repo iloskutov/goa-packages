@@ -1,0 +1,69 @@
+Android's init for the modem's daemons
+
+The server 'modem_orchestrator' starts and supervises the phone's modem
+daemons the way Android's init does by their .rc files. Each daemon is a
+child running 'android_loader', in a sandbox of Genode's 'sandbox' library.
+The rules come from the ROM "rules", which 'tool/rc_to_rules' of the Genode
+repository 'pixel' produces from the .rc files: services with their path,
+arguments, class and the options 'disabled' and 'oneshot', and 'on'
+sections with their trigger (an event and/or property conditions) and the
+commands start, stop, restart, setprop, mkdir, write, rm, class_start, and
+class_stop ('mkdir', 'write', and 'rm' below /data only, without a ".."
+element in the path). '${property}' in an argument or value is replaced by
+the property's current value, '${property:-default}' is not supported. A
+service is not started if an argument then holds a '|', a control
+character, or a blank at either end, which the config of its child cannot
+carry.
+
+The service states are published as Android properties 'init.svc.<name>'
+("stopped", "running", "restarting") through an Android_property session
+with 'watch: yes', by which the orchestrator also sees the property changes
+its triggers wait for. A daemon that exits is restarted, as by Android's
+init not earlier than 5 seconds after its start, a 'oneshot' one is not
+restarted. Unlike Android's init, which restarts such services forever, a
+daemon that exits 4 times within 4 minutes stays stopped until a rule
+starts it.
+
+Config:
+
+! config
+! + phases
+!   + phase early-init
+!   + phase boot
+! + class_start core
+! + class_start main
+! + parent-provides
+!   + service ROM
+!   + service Android_chardev
+!   ...
+! + service Android_binder
+!   + default-policy | + child ril-daemon
+! + template | service: ril-daemon | caps: 1000 | ram: 200M
+!   + provides | + service Android_binder
+!   + loader | object_map: yes
+!     ... config of android_loader without 'program' and 'arg' ...
+! + vfs
+!   + dir data | + fs
+!   + dir dev  | + log
+! + libc | stdout: /dev/log | stderr: /dev/log
+
+:phases: The events of the rules that run at start, in this order, by
+  default early-init, init, fs, post-fs-data, and boot. An event of the
+  rules that is no phase is logged once, its commands never run.
+:class_start: The classes started after the phases, by default "main".
+:parent-provides: The services the daemons may use.
+:service: A service of a daemon offered to the parent, as in init's
+  config, e.g. rild's Android_binder services for 'rild_modem'.
+:template: The resources, routes, provided services, and the config of
+  'android_loader' of one service of the rules. The orchestrator adds the
+  program and the arguments of the service. A service without a template
+  is not started. 'after' starts the service only once the named service
+  is running, 'when' only once a property has a value ('when: name=value');
+  neither stops a running service when its condition ceases to hold. An
+  'after' that names no service of the rules and a 'when' without a name
+  are config errors.
+:vfs, libc: The orchestrator's own file system, its /data holds what the
+  'mkdir', 'write', and 'rm' commands change.
+
+The scenario 'modem_stack_pixel' of 'repos/pixel' runs the phone's cbd,
+rild, rfsd, and shared_modem_platform with it.
