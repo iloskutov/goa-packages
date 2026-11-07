@@ -1,0 +1,9 @@
+Binder primitives for Android programs and Genode clients
+
+The library 'android_binder' implements the parcel format with the AParcel_*
+and AStatus_* functions of Android's libbinder_ndk, a ring of callbacks, and
+the client side of an Android_binder session. The Android runtime of
+'android_loader' uses it for the binder calls of the vendor's programs,
+native Genode components use it to talk to them: both ends of a transaction
+use this library, so the parcel format is not Android's. There is no binder
+driver and no service manager, a binder service is a Genode service.
