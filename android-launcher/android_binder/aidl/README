@@ -1,0 +1,36 @@
+Vendored AIDL definitions
+
+radio/  The frozen AIDL API of Android's radio HAL, version 1, of the eight
+        packages
+
+          android.hardware.radio            android.hardware.radio.messaging
+          android.hardware.radio.config     android.hardware.radio.modem
+          android.hardware.radio.data       android.hardware.radio.network
+          android.hardware.radio.sim        android.hardware.radio.voice
+
+        Source: LineageOS 23.2, hardware/interfaces (github.com/LineageOS/
+        android_hardware_interfaces, commit
+        296d6ac4acec5df049eb9a4a0a4567ca1786c05a), radio/aidl/aidl_api/
+        <package>/1/ copied unchanged to radio/<package>/ (including
+        '.hash': its last line is the interface hash the NDK-generated code
+        reports).
+
+        License: Apache License 2.0. The license headers stay in every file,
+        the notice is radio/NOTICE.
+
+        Version 1: the vendor partition of the Pixel 7 ships
+        android.hardware.radio.*-V1-ndk.so, and its rild implements exactly
+        that version. The frozen API is the wire contract, newer versions
+        only append methods and trailing fields of parcelables.
+
+radio_manifest.txt
+        The requests and callbacks the native telephony component uses, the
+        syntax is in tool/aidl_gen.py.
+
+The headers in src/include/radio_aidl, except types.h, are generated from
+these definitions. From the directory of the project:
+
+! tool/aidl_gen.py --aidl aidl/radio --manifest aidl/radio_manifest.txt \
+!                  --out src/include/radio_aidl
+
+With '--check' added, the tool only checks that they are up to date.

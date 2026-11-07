@@ -1,0 +1,103 @@
+#
+# Radio AIDL manifest: the IRadio requests rild_modem
+# sends and the callbacks it decodes. tool/aidl_gen.py emits only
+# these methods and the types they reach (see its docstring for the syntax).
+# Every method of a 'callback' interface still gets its transaction code:
+# unlisted ones are acknowledged ('unhandled') without decoding.
+#
+
+interface android.hardware.radio.modem.IRadioModem
+	setResponseFunctions enableModem setRadioPower getBasebandVersion
+callback android.hardware.radio.modem.IRadioModemResponse
+	enableModemResponse setRadioPowerResponse getBasebandVersionResponse
+callback android.hardware.radio.modem.IRadioModemIndication
+	radioStateChanged
+
+interface android.hardware.radio.sim.IRadioSim
+	setResponseFunctions getIccCardStatus supplyIccPinForApp
+callback android.hardware.radio.sim.IRadioSimResponse
+	getIccCardStatusResponse supplyIccPinForAppResponse
+callback android.hardware.radio.sim.IRadioSimIndication
+	simStatusChanged
+
+interface android.hardware.radio.network.IRadioNetwork
+	setResponseFunctions getVoiceRegistrationState getDataRegistrationState
+	getOperator getSignalStrength setAllowedNetworkTypesBitmap getNetworkSelectionMode
+callback android.hardware.radio.network.IRadioNetworkResponse
+	getVoiceRegistrationStateResponse getDataRegistrationStateResponse
+	getOperatorResponse getSignalStrengthResponse
+	setAllowedNetworkTypesBitmapResponse getNetworkSelectionModeResponse
+callback android.hardware.radio.network.IRadioNetworkIndication
+	networkStateChanged currentSignalStrength
+
+interface android.hardware.radio.messaging.IRadioMessaging
+	setResponseFunctions sendSms acknowledgeLastIncomingGsmSms
+callback android.hardware.radio.messaging.IRadioMessagingResponse
+	sendSmsResponse acknowledgeLastIncomingGsmSmsResponse
+callback android.hardware.radio.messaging.IRadioMessagingIndication
+	newSms
+
+interface android.hardware.radio.voice.IRadioVoice
+	setResponseFunctions dial getCurrentCalls acceptCall hangup rejectCall
+	getLastCallFailCause setMute
+callback android.hardware.radio.voice.IRadioVoiceResponse
+	dialResponse getCurrentCallsResponse acceptCallResponse
+	hangupConnectionResponse rejectCallResponse getLastCallFailCauseResponse
+	setMuteResponse
+callback android.hardware.radio.voice.IRadioVoiceIndication
+	callStateChanged
+
+interface android.hardware.radio.config.IRadioConfig
+	setResponseFunctions setPreferredDataModem
+callback android.hardware.radio.config.IRadioConfigResponse
+	setPreferredDataModemResponse
+callback android.hardware.radio.config.IRadioConfigIndication
+
+interface android.hardware.radio.data.IRadioData
+	setResponseFunctions setDataProfile setInitialAttachApn
+	setupDataCall deactivateDataCall getDataCallList
+callback android.hardware.radio.data.IRadioDataResponse
+	setDataProfileResponse setInitialAttachApnResponse
+	setupDataCallResponse deactivateDataCallResponse getDataCallListResponse
+callback android.hardware.radio.data.IRadioDataIndication
+	dataCallListChanged
+
+#
+# Capacities (default: 16 array elements, 256-byte strings). They bound the
+# stack use of the dispatchers, which decode the arguments into locals
+# (CARD_MAX_APPS = 8, at most 7 GSM calls, UUS unused).
+#
+capacity byte 256
+capacity android.hardware.radio.messaging.GsmSmsMessage.pdu 512
+capacity android.hardware.radio.messaging.GsmSmsMessage.smscPdu 64
+capacity android.hardware.radio.sim.AppStatus 8
+capacity android.hardware.radio.voice.UusInfo 1
+capacity android.hardware.radio.voice.IRadioVoiceResponse.getCurrentCallsResponse.calls 7
+capacity android.hardware.radio.network.CellIdentityGsm.additionalPlmns 4
+capacity android.hardware.radio.network.CellIdentityWcdma.additionalPlmns 4
+capacity android.hardware.radio.network.CellIdentityTdscdma.additionalPlmns 4
+capacity android.hardware.radio.network.CellIdentityLte.additionalPlmns 4
+capacity android.hardware.radio.network.CellIdentityNr.additionalPlmns 4
+
+#
+# Data calls (mobile data M1). A SetupDataCallResult with the default
+# capacities would take about 2 MB (16 QoS sessions of 16 filters of 2 x 16
+# strings); the dispatcher decodes a list of them into locals. With the
+# values below one result is about 10.5 KB and a list 4 of them. Elements
+# beyond a capacity are consumed and dropped (types.h), so a longer list
+# still decodes. Seen on the Pixel 7: 1 address, 2 DNS, 1 gateway, no QoS
+# session, 1 traffic descriptor; the list holds 1 call (plus IMS if any).
+#
+capacity android.hardware.radio.data.SetupDataCallResult.addresses 4
+capacity android.hardware.radio.data.SetupDataCallResult.dnses 4
+capacity android.hardware.radio.data.SetupDataCallResult.gateways 4
+capacity android.hardware.radio.data.SetupDataCallResult.pcscf 4
+capacity android.hardware.radio.data.SetupDataCallResult.qosSessions 2
+capacity android.hardware.radio.data.SetupDataCallResult.trafficDescriptors 2
+capacity android.hardware.radio.data.QosSession.qosFilters 2
+capacity android.hardware.radio.data.QosFilter.localAddresses 2
+capacity android.hardware.radio.data.QosFilter.remoteAddresses 2
+capacity android.hardware.radio.data.IRadioDataResponse.getDataCallListResponse.dcResponse 4
+capacity android.hardware.radio.data.IRadioDataIndication.dataCallListChanged.dcList 4
+capacity android.hardware.radio.data.IRadioData.setupDataCall.addresses 1
+capacity android.hardware.radio.data.IRadioData.setupDataCall.dnses 1
