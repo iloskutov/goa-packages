@@ -12,13 +12,19 @@ describes the depot they are published in. It belongs to three places:
 
 The projects use APIs of the tree, so a Genode tree with 'repos/pixel' next to
 this repository is needed to build them. Each directory with a 'version' file is
-a Goa project:
+a Goa project, some are grouped in a directory:
 
 :mesa26:     Mesa with the gallium drivers panfrost and softpipe, its EGL, and
              libdrm with a back end for the driver 'panthor_gpu', see its README.
 :mesa26_egl: Rendering test for Mesa, without a display.
 :glmark2_26: The benchmark glmark2 for this Mesa.
 :usb_acm:    USB serial port, a function of the USB gadget driver of 'repos/pixel'.
+:android-launcher: The phone's Android programs on Genode, for the modem:
+  :android_prop:   Android system properties, server and library.
+  :android_binder: Binder primitives shared by Android programs and Genode
+                   clients.
+  :android_loader: Loader of the phone's Android programs, e.g. the modem's
+                   daemons.
 
 The other directories:
 
@@ -120,9 +126,10 @@ Building
 ~~~~~~~~
 
 Run Goa from the root of this repository, where it finds the other projects
-and their versions, and name the project with '-C':
+and their versions, and name the project with '-C', by its path:
 
 ! goa build -C mesa26
+! goa build -C android-launcher/android_loader
 
 'mesa26' downloads the archives of Mesa and libdrm at the first build, and checks
 their hashes. The directory 'mesa26/src' is generated from 'mesa26/files' and the
