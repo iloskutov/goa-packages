@@ -1,0 +1,119 @@
+Genode's modem interface served by the phone's rild
+
+The component 'rild_modem' offers the modem the way the PinePhone's modem
+driver does, as a 'config' ROM and a state report 'modem' (label "state"),
+so that a front end like phone_manager of Genode's 'gems' repository can
+use it unchanged. Behind it is the phone's own rild, which runs under
+'android_loader' and serves Android's radio interfaces (AIDL, version 1)
+as Android_binder services: 'rild_modem' is their client, as Android's
+telephony framework is on the phone. Only the control path of mobile data
+is covered: no packet passes through this component.
+
+
+Config
+~~~~~~
+
+The 'config' ROM is written by the front end:
+
+! config | power: on | pin: 1234
+! + network | attach_apn: internet
+! + call    | number: +41... | state: accepted
+! + sms     | acknowledged: 3 | epoch: 20261001T093000-5f1c2a90
+!   + send | id: 1 | to: +41... | text: Hello
+! + data
+!   + context | apn: internet | active: yes | roaming: no
+
+:power: "on" or "off", the radio of the modem.
+:pin: The PIN of the SIM, supplied whenever the SIM asks for it. A PIN
+  whose supply did not succeed (refused by the SIM, answered with another
+  error, or not answered) is never supplied again, also not after a restart
+  of rild or with another card, until the config has a different PIN.
+:network: The APN of the initial attach to an LTE network.
+:call: The incoming call 'number' is answered with "accepted" and declined
+  with "rejected", a caller without number by a node without 'number'. Both
+  apply to the call of that number only. A call to a number without 'state'
+  is dialed. The node stays while the call is listed in the state.
+:sms: 'acknowledged' is the highest id of the received messages the front
+  end has seen, the component forgets them. 'epoch' is the epoch of the
+  state report the front end took the ids from: with another epoch than
+  the current one, 'acknowledged' counts as 0. A 'send' node sends a
+  message once per id.
+:data: The one mobile-data context. With 'active: yes' the data call for
+  'apn' is set up as soon as the data domain is registered (while roaming
+  only with 'roaming: yes', the default is "no") and torn down when the node
+  is removed or gets 'active: no', and when the data domain is roaming
+  without 'roaming: yes'.
+
+A ROM "settings" holds what does not change, apart from the front end's
+config:
+
+! settings
+! + rild  | liveness_property: init.svc.ril-daemon
+! + epoch | rtc: yes
+
+An RPC to a dead rild blocks forever on base-hw. With 'liveness_property',
+the component watches this Android property (the service state that
+'modem_orchestrator' publishes) through an Android_property session with
+'watch: yes': when it leaves "running", all sessions to rild are dropped
+and the state becomes unavailable, once it is "running" again they are
+reopened. An RPC issued between the death of rild and the change of the
+property still blocks. With 'rtc: yes', the epoch is taken from the
+real-time clock if an Rtc session is granted.
+
+
+State
+~~~~~
+
+! modem | power: on | sim: yes | pin: ok
+! + info    | revision: g5300q-...
+! + network | status: registered | technology: lte | operator: NXM
+!           | mcc: 228 | mnc: 03 | strength: 60
+! + call    | number: +41... | state: incoming
+! + data
+!   + context | apn: internet | state: active | cid: 2 | ifname: rmnet1
+!             | type: IP | address: 100.64.12.34/32 | dns: 1.1.1.1,8.8.8.8
+!             | gateway: 0.0.0.0 | mtu: 1500
+! + sms | epoch: 20261001T093000-5f1c2a90
+!   + received | id: 1 | from: +41... | time: 2026-11-07T21:39:21Z | text: hallo
+!   + sent     | id: 1 | state: sent
+
+:power: Absent while rild is not available, otherwise "off", "starting up"
+  (with 'startup_seconds'), "on", or "shutting down" (with
+  'shutdown_seconds').
+:sim: "yes" or "no", absent if unknown.
+:pin: "required", "checking", "ok", "puk needed", or "error" (the supply
+  of the config's PIN ended with an error that is no refusal, or without
+  answer), with 'pin_remaining_attempts' if the SIM tells them.
+:info: 'revision', the baseband version.
+:network: Absent while the radio is off or not available. 'status'
+  "unregistered", "registered", "searching", "denied" (with
+  'denial_reason'), "roaming", or "unknown"; 'technology' "gsm", "umts",
+  "lte", or "nr"; 'operator', 'mcc', 'mnc'; 'strength' 0 to 100.
+:call: The one call: 'state' "incoming", "active", "outbound" (dialing),
+  "alerting", or "rejected" (an outgoing call that ended without becoming
+  active, until the config removes it).
+:data: Present while the config has a context: 'state' "inactive",
+  "connecting", "active", or "failed". 'cid' to 'mtu' are those of the
+  modem's result and present only while active (lists separated by
+  commas). 'cause' explains "failed" (the modem's cause or the radio error,
+  "timeout", "not active") and an "inactive" after the modem dropped the
+  call ("lost" or the modem's cause).
+:sms: Always present. 'epoch' names the id space of the 'received'
+  entries, an opaque string that changes with every start of the
+  component: the ids start at 1 again. A front end that keeps its
+  'acknowledged' across its own restarts compares the epoch for
+  equality. 'received' has 'from' (a number, or the name of an
+  alphanumeric sender), 'time' (absent if it does not decode), and 'text'
+  (UTF-8 of up to 1000 bytes, concatenated messages joined, "[...]" for
+  missing parts). The counters 'dropped' (messages evicted above 32
+  unacknowledged ones), 'undecodable' (messages without text), and
+  'duplicates' (messages the network delivered again) appear when not
+  zero. 'sent' reports a 'send' of the config, "pending", "sent", or
+  "failed" with 'reason'.
+
+The strings the network or the modem controls are sanitized: control
+characters (the line breaks of a message too), '|', '"', '<', '>', and '&'
+appear as '?'. UTF-8 sequences pass unchanged.
+
+Every change of the power, the registration, the data context, and every
+request that timed out is logged.
