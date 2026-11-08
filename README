@@ -26,6 +26,7 @@ a Goa project, some are grouped in a directory:
                    clients.
   :android_loader: Loader of the phone's Android programs, e.g. the modem's
                    daemons.
+  :test-android_unwind: Test of the loader's unwinder of C++ exceptions.
   :modem_orchestrator: Android's init for the modem's daemons.
   :rild_modem:     Genode's modem interface served by the phone's rild.
   :modem_console:  Console front end of the modem: answers calls, logs SMS.

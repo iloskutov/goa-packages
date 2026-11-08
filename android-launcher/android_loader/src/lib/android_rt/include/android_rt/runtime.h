@@ -43,6 +43,7 @@ namespace Android_rt {
 	Export_group binder_exports();
 	Export_group signal_exports();
 	Export_group platform_exports();
+	Export_group unwind_exports();
 
 	/**
 	 * Initial system properties from a 'getprop' dump ("[name]: [value]")

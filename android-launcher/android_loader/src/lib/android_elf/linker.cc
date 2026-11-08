@@ -309,12 +309,6 @@ Linker::Result Linker::load_program(char const *path)
 	Result r = _load(path, !strncmp(path, "/vendor/", 8), index);
 	if (r != Result::OK) return r;
 
-	for (unsigned i = 0; i < _preload_count; i++) {
-		unsigned p;
-		r = _load(_preloads[i], !strncmp(_preloads[i], "/vendor/", 8), p);
-		if (r != Result::OK) return r;
-	}
-
 	r = _load_closure(0);
 	if (r != Result::OK) return r;
 

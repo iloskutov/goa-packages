@@ -31,7 +31,8 @@ projects provide that, and the front end on top:
 
 :android_loader: Runs one Android program with its libraries. Its linker
   maps the ELF objects, its runtime implements what they import from
-  bionic's libc, libm, libdl, and liblog on Genode.
+  bionic's libc, libm, libdl, and liblog on Genode, including the unwinder
+  of C++ exceptions.
 :android_prop: The Android system properties, by which the daemons signal
   each other, shared by all of them.
 :android_binder: The binder calls between the daemons and to Genode
@@ -41,6 +42,7 @@ projects provide that, and the front end on top:
 :rild_modem: Offers Genode's modem interface, as the PinePhone's modem
   driver does, as client of rild's radio interfaces.
 :modem_console: The smallest front end: accepts calls, logs SMS.
+:test-android_unwind: Test of the unwinder of 'android_loader'.
 
 ! modem_console
 !   | config report, state ROM
@@ -62,7 +64,8 @@ The daemons, their libraries, and the data of the phone are not part of
 these projects. 'tool/pull_modem_files' of 'repos/pixel' copies them from
 the phone running Android, the firmware is read from the phone's partition
 modem_a by the ext4 plug-in of 'repos/muesli'. The scenarios
-'modem_cbd_pixel' and 'modem_stack_pixel' of 'repos/pixel' run the stack.
+'modem_cbd_pixel' and 'modem_stack_pixel' of 'repos/pixel' run the stack,
+'android_unwind_pixel' the test.
 
 
 Building

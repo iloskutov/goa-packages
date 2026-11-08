@@ -1,0 +1,11 @@
+Test of the unwinder of 'android_loader'
+
+The program 'test-android_unwind' is an Android program, built with the bare
+tool chain against link stubs of bionic's libc.so and of libc++.so. It runs
+under 'android_loader' with the phone's libc++.so and checks the C++
+exceptions of the Android objects: an exception thrown inside libc++.so and
+caught in the program with a destructor run on the way, a rethrow, and
+exceptions thrown by two threads at once. It logs one line per check and
+"test-android_unwind: passed" at the end.
+
+The scenario 'android_unwind_pixel' of 'repos/pixel' runs it.

@@ -4,9 +4,9 @@
  * \date   2026-09-25
  *
  * bionic code sees FILE as opaque except for the stride of the legacy
- * '__sF' array (stdin/stdout/stderr = &__sF[0..2], sizeof(FILE) == 152,
- * see LLVM libunwind's fprintf(stderr, ...) calls). The standard streams
- * go to the Genode log line by line; other FILEs wrap Genode libc FILEs.
+ * '__sF' array (stdin/stdout/stderr = &__sF[0..2], sizeof(FILE) == 152).
+ * The standard streams go to the Genode log line by line; other FILEs wrap
+ * Genode libc FILEs.
  */
 
 /*

@@ -269,7 +269,7 @@ void *Android_rt::Overrides::find(char const *name)
 		{ core_exports, sizeof(core_exports) / sizeof(core_exports[0]) },
 		stdio_exports(), log_exports(), string_exports(), thread_exports(),
 		file_exports(), prop_exports(), dl_exports(), locale_exports(), system_exports(), fortify_exports(),
-		parcel_exports(), binder_exports(), signal_exports(), platform_exports() };
+		parcel_exports(), binder_exports(), signal_exports(), platform_exports(), unwind_exports() };
 
 	for (Export_group const &g : groups)
 		for (unsigned i = 0; i < g.count; i++)

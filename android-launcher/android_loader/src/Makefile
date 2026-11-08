@@ -11,12 +11,26 @@ ELF_SRC := object.cc linker.cc
 RT_SRC  := runtime.cc io.cc sym_stdio.cc sym_log.cc sym_string.cc sym_thread.cc \
            sym_file.cc sym_prop.cc sym_dl.cc sym_locale.cc sym_system.cc \
            sym_fortify.cc dev.cc chardev.cc sym_parcel.cc sym_binder.cc \
-           sym_signal.cc sym_platform.cc sock.cc profile.cc prop_service.cc
+           sym_signal.cc sym_platform.cc sym_unwind.cc sock.cc profile.cc \
+           prop_service.cc
 
 OBJ := app/android_loader/main.o \
        $(addprefix lib/android_elf/,$(ELF_SRC:.cc=.o)) \
        $(addprefix lib/android_rt/,$(RT_SRC:.cc=.o)) \
-       lib/android_rt/entry.o
+       lib/android_rt/entry.o lib/android_rt/unwind.o
+
+#
+# The unwinder of the Android objects, which bionic's libc contains: the
+# tool chain's libgcc_eh linked into one object, with the functions the
+# objects import renamed to android_unwind_*, everything else local, and its
+# dl_iterate_phdr renamed to the walk over the objects of sym_unwind.cc. The
+# loader's own code keeps the unwinder of ld.lib.so.
+#
+UNWIND_FN := RaiseException Resume DeleteException GetIP GetIPInfo \
+             GetLanguageSpecificData GetRegionStart SetGR SetIP \
+             GetDataRelBase GetTextRelBase
+
+LIBGCC_EH := $(shell $(CC) -print-file-name=libgcc_eh.a)
 
 INC := -Iinclude -Ilib/android_elf/include -Ilib/android_rt/include
 
@@ -33,6 +47,15 @@ all: android_loader android_profile_cbd.lib.so
 
 android_loader: $(OBJ)
 	$(CXX) $(CXXFLAGS) $^ -o $@
+
+lib/android_rt/unwind.o: $(LIBGCC_EH)
+	$(CROSS_DEV_PREFIX)ld -r $(addprefix -u _Unwind_,$(UNWIND_FN)) $< -o $@.tmp
+	$(CROSS_DEV_PREFIX)objcopy \
+		$(foreach f,$(UNWIND_FN),--redefine-sym _Unwind_$f=android_unwind_$f) \
+		--redefine-sym dl_iterate_phdr=art_unwind_iterate_phdr \
+		$(addprefix --keep-global-symbol=android_unwind_,$(UNWIND_FN)) \
+		$@.tmp $@
+	rm $@.tmp
 
 lib/android_profile_cbd/profile_cbd.o: lib/android_profile_cbd/profile_cbd.cc
 	$(CXX) $(INC) $(CPPFLAGS) $(CXXFLAGS) -fPIC -MMD -MP -c $< -o $@

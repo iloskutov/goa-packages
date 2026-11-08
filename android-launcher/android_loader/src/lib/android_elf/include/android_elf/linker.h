@@ -92,8 +92,6 @@ class Android_elf::Linker
 		char const *_vendor_paths[MAX_PATHS] { };
 		char const *_system_paths[MAX_PATHS] { };
 		char const *_replaced[MAX_REPLACED]  { };
-		char const *_preloads[MAX_REPLACED]  { };
-		unsigned    _preload_count = 0;
 		unsigned    _vendor_path_count = 0, _system_path_count = 0, _replaced_count = 0;
 
 		Entry    _entries[MAX_OBJECTS] { };
@@ -141,14 +139,6 @@ class Android_elf::Linker
 		 * Library served entirely by the runtime, never mapped
 		 */
 		void replace(char const *soname) { if (_replaced_count < MAX_REPLACED) _replaced[_replaced_count++] = soname; }
-
-		/**
-		 * Library loaded right after the program, part of the global scope
-		 *
-		 * Used for real-code parts of the replaced libraries, e.g. LLVM
-		 * libunwind, which bionic's libc embeds.
-		 */
-		void preload(char const *path) { if (_preload_count < MAX_REPLACED) _preloads[_preload_count++] = path; }
 
 		/**
 		 * Load the program and its closure, assign TLS, relocate everything

@@ -8,8 +8,6 @@
  *   config | program: /vendor/bin/android_hello
  *   + arg | value: android_hello                  argv[0..]
  *   + env | value: KEY=value
- *   + preload | path: /system/lib64/libunwind_rt.so
- *                                                 real-code parts of libc
  *   + property | name: ro.foo | value: bar        initial properties
  *   + properties | file: /etc/getprop.txt         ... or a getprop dump
  *   + property_service                            shared properties (android_prop)
@@ -219,10 +217,8 @@ struct Loader : Noncopyable
 	Android_elf::Linker   _linker { _mem, _files, _overrides, (void *)art_tlsdesc_static };
 
 	Path     _program { };
-	Path     _preload[4] { };
 	Path     _properties_file { };
 	Path     _profile_lib { };
-	unsigned _preload_count = 0;
 	bool     _export_binder = false;
 	bool     _object_map    = false;
 	bool     _property_service = false;
@@ -263,8 +259,6 @@ struct Loader : Noncopyable
 				if (_argc < MAX_ARGS) _arg_str[_argc++] = n.attribute_value("value", Value()); });
 			config.for_each_sub_node("env", [&] (Node const &n) {
 				if (_envc < MAX_ARGS) _env_str[_envc++] = n.attribute_value("value", Value()); });
-			config.for_each_sub_node("preload", [&] (Node const &n) {
-				if (_preload_count < 4) _preload[_preload_count++] = n.attribute_value("path", Path()); });
 			config.with_optional_sub_node("properties", [&] (Node const &n) {
 				_local_properties = true;
 				_properties_file = n.attribute_value("file", Path()); });
@@ -318,7 +312,6 @@ struct Loader : Noncopyable
 			"libc.so", "libm.so", "libdl.so", "libdl_android.so", "liblog.so",
 			"libbinder_ndk.so" };
 		for (char const *r : replaced) _linker.replace(r);
-		for (unsigned i = 0; i < _preload_count; i++) _linker.preload(_preload[i].string());
 
 		pthread_attr_t attr;
 		pthread_attr_init(&attr);

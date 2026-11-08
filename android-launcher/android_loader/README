@@ -6,8 +6,11 @@ Its ELF linker maps the program and the libraries, its runtime provides
 natively what they import from bionic's libc, libm, libdl, and liblog: files
 through the VFS, threads, time, signals, properties (Android_property
 session of 'android_prop'), device nodes (Android_chardev sessions), and
-binder (library 'android_binder'). Imports the runtime does not implement are
-logged at start and stop the program if called.
+binder (library 'android_binder'). Imports the runtime does not implement
+stop the program if called. Those of the program and of the libraries loaded
+with it are logged at start. The unwinder of the C++
+exceptions, which bionic's libc contains as well, is the one of GCC's
+libgcc_eh of the tool chain, linked into the loader.
 
 The program, its arguments and environment, and the runtime's resources are
 given by the config:
@@ -16,7 +19,6 @@ given by the config:
 ! + arg | value: /vendor/bin/cbd
 ! + arg | value: -d
 ! + env | value: ANDROID_ROOT=/system
-! + preload | path: /system/lib64/libunwind_rt.so
 ! + property_service
 ! + chardev | prefix: /dev/umts_
 ! + profile | lib: android_profile_cbd.lib.so
@@ -25,10 +27,14 @@ given by the config:
 ! + libc | stdout: /dev/log | stderr: /dev/log
 
 A 'chardev' node turns every open of a device node below its prefix into an
-Android_chardev session labeled with the node's name. A 'preload' library
-is loaded right after the program. LLVM's unwinder, which bionic's libc
-contains, is such a library: the runtime replaces bionic's libc and does not
-contain it. A profile library ('android_profile_cbd.lib.so' for cbd) holds
-what is specific to one program, e.g., the commands cbd runs with system().
+Android_chardev session labeled with the node's name. A profile library
+('android_profile_cbd.lib.so' for cbd) holds what is specific to one program,
+e.g., the commands cbd runs with system().
 
-The scenario 'modem_cbd_pixel' of 'repos/pixel' runs the phone's cbd with it.
+The wall-clock time needs a real-time clock of the libc ('rtc: /dev/rtc' at
+the 'libc' node, with the file in the VFS). Without one, the program gets no
+time of day, and waits and timers with a CLOCK_REALTIME deadline fail with
+EINVAL. Waits and timers on CLOCK_MONOTONIC need none.
+
+The scenario 'modem_cbd_pixel' of 'repos/pixel' runs the phone's cbd with it,
+'android_unwind_pixel' tests the unwinder (project 'test-android_unwind').
