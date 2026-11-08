@@ -1,0 +1,75 @@
+Android programs of the phone on Genode
+
+The projects of this directory run unmodified programs of the phone's
+Android on Genode. Their purpose is the modem of the Pixel 7.
+
+
+Why
+~~~
+
+The modem of the Pixel 7, a Samsung S5300, is a computer of its own. Its
+firmware speaks Samsung's protocols, which are not documented, and the only
+implementation of the host side is the phone's own closed Android daemons:
+
+:cbd:   loads the firmware into the modem and boots it, with the phone's NV
+        data and signature
+:rfsd:  serves the modem's NV files while it runs
+:shared_modem_platform: configures the modem, e.g., with the carrier and
+        capability configurations
+:rild:  with Samsung's RIL library, the telephony protocol: SIM, network
+        registration, calls, SMS, data
+
+Writing these anew means reverse-engineering the protocols, and redoing it
+with every new firmware. Instead, Genode runs the daemons as they are and
+talks to them through Android's own interface of rild. The Linux driver of
+the modem's link ('pixel_modem' of 'repos/pixel') provides the device nodes
+the daemons expect.
+
+The daemons are bionic programs: they need bionic's libc, the Android
+properties, binder, and Android's init, which starts them in order. These
+projects provide that, and the front end on top:
+
+:android_loader: Runs one Android program with its libraries. Its linker
+  maps the ELF objects, its runtime implements what they import from
+  bionic's libc, libm, libdl, and liblog on Genode.
+:android_prop: The Android system properties, by which the daemons signal
+  each other, shared by all of them.
+:android_binder: The binder calls between the daemons and to Genode
+  components, rild's radio interfaces among them.
+:modem_orchestrator: Android's init for the daemons: starts and supervises
+  them by the rules of their .rc files.
+:rild_modem: Offers Genode's modem interface, as the PinePhone's modem
+  driver does, as client of rild's radio interfaces.
+:modem_console: The smallest front end: accepts calls, logs SMS.
+
+! modem_console
+!   | config report, state ROM
+! rild_modem
+!   | Android_binder (radio interfaces)
+! modem_orchestrator -- android_prop
+!   | children, each one 'android_loader':
+!   | cbd, rild, rfsd, shared_modem_platform
+!   | Android_chardev (/dev/umts_*, ...)
+! pixel_modem (repos/pixel)
+!   | PCIe
+! modem
+
+
+Files of the phone
+~~~~~~~~~~~~~~~~~~
+
+The daemons, their libraries, and the data of the phone are not part of
+these projects. 'tool/pull_modem_files' of 'repos/pixel' copies them from
+the phone running Android, the firmware is read from the phone's partition
+modem_a by the ext4 plug-in of 'repos/muesli'. The scenarios
+'modem_cbd_pixel' and 'modem_stack_pixel' of 'repos/pixel' run the stack.
+
+
+Building
+~~~~~~~~
+
+As all projects of this repository, from its root:
+
+! goa export -C android-launcher/android_prop
+! goa export -C android-launcher/android_binder
+! goa export -C android-launcher/android_loader

@@ -19,7 +19,8 @@ a Goa project, some are grouped in a directory:
 :mesa26_egl: Rendering test for Mesa, without a display.
 :glmark2_26: The benchmark glmark2 for this Mesa.
 :usb_acm:    USB serial port, a function of the USB gadget driver of 'repos/pixel'.
-:android-launcher: The phone's Android programs on Genode, for the modem:
+:android-launcher: The phone's Android programs on Genode, for the modem, see
+             its README:
   :android_prop:   Android system properties, server and library.
   :android_binder: Binder primitives shared by Android programs and Genode
                    clients.
