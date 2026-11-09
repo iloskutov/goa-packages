@@ -5,7 +5,7 @@ offers Genode's modem interface, e.g. 'rild_modem': it writes the modem's
 config as report "config" and follows its state as ROM "state". It switches
 the modem on, accepts every incoming call, and logs every received SMS once,
 which it then acknowledges. It also logs the changes of power, SIM, network
-registration, and call:
+registration, call, and mobile data:
 
 ! modem_console: SIM: yes
 ! modem_console: network: registered NXM lte
@@ -13,11 +13,22 @@ registration, and call:
 ! modem_console: accepting the call of +41...
 ! modem_console: SMS from +41... at 2026-11-07T21:39:21Z: hallo
 
-Config, both attributes optional:
+Config, all attributes optional:
 
-! config | pin: 1234 | attach_apn: internet
+! config | pin: 1234 | attach_apn: internet | data_apn: internet
 
 :pin: The PIN of the SIM.
 :attach_apn: The APN of the initial attach to an LTE network.
+:data_apn: The APN of a mobile-data context to set up (not while roaming).
+
+With 'data_apn', the context is also reported as "data" whenever it changes,
+for the configs of the data path (the modem driver's uplink, the router):
+
+! data | state: active | ifname: rmnet1 | address: 100.64.12.34/32
+!      | dns: 1.1.1.1
+
+'state' is the one of the modem's context, "none" without one. 'ifname',
+'address', and 'dns' are present while the context is active, the latter two
+are its IPv4 ones.
 
 The scenario 'modem_stack_pixel' of 'repos/pixel' runs it on the Pixel 7.

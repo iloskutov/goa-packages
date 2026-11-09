@@ -7,14 +7,28 @@
  * 'modem' report of rild_modem) and writes rild_modem's config (report
  * "config"). It switches the modem on, accepts every incoming call, and
  * logs every received SMS once, which it then acknowledges. Changes of the
- * power, the SIM, the network registration and the call are logged too.
+ * power, the SIM, the network registration, the call, and the mobile data
+ * are logged too.
  *
  * Config:
  *
- *   config | pin: 1234 | attach_apn: internet
+ *   config | pin: 1234 | attach_apn: internet | data_apn: internet
  *
- * Both attributes are optional: the PIN of the SIM, and the APN of the
- * initial attach to an LTE network.
+ * All attributes are optional: the PIN of the SIM, the APN of the initial
+ * attach to an LTE network, and the APN of a mobile-data context to set up
+ * (not while roaming). Its packets take the modem driver's interface that
+ * the state names.
+ *
+ * With 'data_apn', the context is also reported as "data" whenever it
+ * changes, for the configs of the data path (the modem driver's uplink,
+ * the router), which the full state would update with every change of the
+ * signal strength:
+ *
+ *   data | state: active | ifname: rmnet1 | address: 100.64.12.34/32
+ *        | dns: 1.1.1.1
+ *
+ * 'ifname' to 'dns' are present while the context is active, 'address' and
+ * 'dns' are its IPv4 ones.
  */
 
 /*
@@ -24,6 +38,7 @@
 #include <base/attached_rom_dataspace.h>
 #include <base/component.h>
 #include <os/reporter.h>
+#include <util/reconstructible.h>
 #include <util/string.h>
 
 namespace Modem_console {
@@ -46,8 +61,12 @@ struct Modem_console::Main
 
 	Expanding_reporter _modem_config { _env, "config", "config" };
 
+	/* the data context, reported with 'data_apn' only */
+	Constructible<Expanding_reporter> _data_report { };
+
 	/* what was logged last, to log changes only */
 	Text   _power { }, _sim { }, _network { }, _call { };
+	String<128> _data { };
 
 	/* the call to accept: its number (empty for a caller without one) */
 	bool   _accepting = false;
@@ -57,7 +76,8 @@ struct Modem_console::Main
 	Text     _epoch { };
 	unsigned _last_sms = 0;
 
-	void _log_change(Text &last, Text const &now, char const *what)
+	template <size_t N>
+	void _log_change(String<N> &last, String<N> const &now, char const *what)
 	{
 		if (now == last)
 			return;
@@ -86,6 +106,13 @@ struct Modem_console::Main
 					if (_accept.length() > 1)
 						g.attribute("number", _accept);
 					g.attribute("state",  "accepted"); });
+
+			Text const data_apn = config.attribute_value("data_apn", Text());
+			if (data_apn.length() > 1)
+				g.node("data", [&] {
+					g.node("context", [&] {
+						g.attribute("apn",    data_apn);
+						g.attribute("active", true); }); });
 
 			g.node("sms", [&] {
 				g.attribute("acknowledged", _last_sms);
@@ -120,7 +147,32 @@ struct Modem_console::Main
 			call   = Text(c.attribute_value("state", Text()), " ", number); });
 		_log_change(_call, call, "call");
 
-		Number const accept = (call == Text("none")) ? Number() : number;
+		/* the data context: its state, and the interface and address while active */
+		Text state { "none" }, ifname { }, address { }, dns { }, cause { };
+		modem.with_optional_sub_node("data", [&] (Node const &d) {
+			d.with_optional_sub_node("context", [&] (Node const &c) {
+				state  = c.attribute_value("state",  Text());
+				ifname = c.attribute_value("ifname", Text());
+				cause  = c.attribute_value("cause",  Text());
+				c.with_optional_sub_node("ipv4", [&] (Node const &ip) {
+					address = ip.attribute_value("address", Text());
+					dns     = ip.attribute_value("dns",     Text()); }); }); });
+
+		String<128> data { state };
+		auto append = [&] (Text const &part) {
+			if (part.length() > 1) data = String<128>(data, " ", part); };
+		append(ifname); append(address); append(dns); append(cause);
+		if (data != _data && _data_report.constructed())
+			_data_report->generate([&] (Generator &g) {
+				g.attribute("state", state);
+				auto optional = [&] (char const *name, Text const &value) {
+					if (value.length() > 1) g.attribute(name, value); };
+				optional("ifname",  ifname);
+				optional("address", address);
+				optional("dns",     dns); });
+		_log_change(_data, data, "data");
+
+		Number const accept = number;
 
 		/* received messages, each logged once */
 		Text     epoch    = _epoch;
@@ -163,6 +215,9 @@ struct Modem_console::Main
 
 	Main(Env &env) : _env(env)
 	{
+		if (_config.node().attribute_value("data_apn", Text()).length() > 1)
+			_data_report.construct(_env, "data", "data");
+
 		_state.sigh(_state_handler);
 		_generate_config();
 		_handle_state();
