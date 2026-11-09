@@ -71,8 +71,9 @@ State
 ! + call    | number: +41... | state: incoming
 ! + data
 !   + context | apn: internet | state: active | cid: 2 | ifname: rmnet1
-!             | type: IP | address: 100.64.12.34/32 | dns: 1.1.1.1,8.8.8.8
-!             | gateway: 0.0.0.0 | mtu: 1500
+!             | type: IPV4V6 | address: 100.64.12.34/32,2a02:...:1/64
+!             | dns: 1.1.1.1,2a02:...::53 | gateway: 0.0.0.0 | mtu: 1500
+!     + ipv4 | address: 100.64.12.34/32 | dns: 1.1.1.1
 ! + sms | epoch: 20261001T093000-5f1c2a90
 !   + received | id: 1 | from: +41... | time: 2026-11-07T21:39:21Z | text: hallo
 !   + sent     | id: 1 | state: sent
@@ -97,7 +98,11 @@ State
   modem's result and present only while active (lists separated by
   commas). 'cause' explains "failed" (the modem's cause or the radio error,
   "timeout", "not active") and an "inactive" after the modem dropped the
-  call ("lost" or the modem's cause).
+  call ("lost" or the modem's cause) or while the data domain is roaming
+  without 'roaming: yes' ("roaming"). The sub node 'ipv4' has the first
+  IPv4 address (with its prefix, '/32' if the modem gives none) and the
+  first IPv4 DNS server alone, as a router's config takes them. The data
+  path is the modem driver's network interface 'ifname'.
 :sms: Always present. 'epoch' names the id space of the 'received'
   entries, an opaque string that changes with every start of the
   component: the ids start at 1 again. A front end that keeps its

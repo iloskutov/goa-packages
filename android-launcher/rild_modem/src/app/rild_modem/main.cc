@@ -85,6 +85,42 @@ namespace {
 	Timer::Connection *timer_ptr = nullptr;
 
 	unsigned long now_ms() { return (unsigned long)timer_ptr->elapsed_ms(); }
+
+	/*
+	 * The first IPv4 item of a comma-separated list of the modem ("" if
+	 * none): digits around three dots, optionally followed by '/' and a
+	 * prefix length of one or two digits. With 'with_prefix' the item is
+	 * returned with its prefix, '/32' if the modem gave none, otherwise
+	 * without one.
+	 */
+	Genode::String<24> first_ipv4(char const *list, bool with_prefix)
+	{
+		for (char const *s = list; *s; ) {
+			char const *end = s;
+			while (*end && *end != ',') end++;
+			Genode::size_t const n = size_t(end - s);
+
+			bool     v4 = n > 0 && n < 19;
+			unsigned dots = 0;
+			Genode::size_t address_len = n;   /* without the prefix */
+			for (char const *c = s; c < end && v4; c++) {
+				bool const in_address = address_len == n;
+				if      (*c >= '0' && *c <= '9') continue;
+				else if (*c == '.' && in_address) dots++;
+				else if (*c == '/' && in_address) address_len = size_t(c - s);
+				else v4 = false;
+			}
+			Genode::size_t const prefix_len = n - address_len;   /* with the '/' */
+			if (v4 && dots == 3 && address_len >= 7 && prefix_len != 1 && prefix_len <= 3) {
+				Genode::String<24> const address { Genode::Cstring(s, address_len) };
+				if (!with_prefix) return address;
+				if (prefix_len)   return Genode::String<24>(Genode::Cstring(s, n));
+				return Genode::String<24>(address, "/32");
+			}
+			s = *end ? end + 1 : end;
+		}
+		return { };
+	}
 }
 
 
@@ -408,6 +444,14 @@ void Rild_modem::generate_state(Generator &g, State const &s, char const *epoch)
 				if (d.dns[0])     g.attribute("dns",     Safe(d.dns).string);
 				if (d.gateway[0]) g.attribute("gateway", Safe(d.gateway).string);
 				if (d.mtu > 0)    g.attribute("mtu", d.mtu);
+
+				/* the IPv4 part on its own, for a consumer that takes one address */
+				String<24> const address = first_ipv4(d.address, true);
+				String<24> const dns     = first_ipv4(d.dns, false);
+				if (address.length() > 1)
+					g.node("ipv4", [&] {
+						g.attribute("address", address);
+						if (dns.length() > 1) g.attribute("dns", dns); });
 			});
 		});
 	}
