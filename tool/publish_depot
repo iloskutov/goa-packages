@@ -37,7 +37,14 @@ USER_NAME=iloskutov_pixel7
 ARCH=arm_v8a
 
 # in the order of their dependencies
-PROJECTS="mesa26 mesa26_egl glmark2_26 usb_acm"
+PROJECTS="mesa26 mesa26_egl glmark2_26 usb_acm
+          android-launcher/android_prop android-launcher/android_binder
+          android-launcher/android_loader android-launcher/modem_orchestrator
+          android-launcher/rild_modem android-launcher/modem_console
+          android-launcher/test-android_unwind"
+
+# the names of the projects, the last element of their directories
+NAMES=$(for p in $PROJECTS; do basename "$p"; done | tr '\n' ' ')
 
 command -v goa > /dev/null || die "goa is not in the PATH"
 
@@ -53,8 +60,8 @@ command -v goa > /dev/null || die "goa is not in the PATH"
 #
 
 apis=""
-for api in $(cd "$ROOT" && cat $(printf '%s/used_apis ' $PROJECTS) | sed 's#^_/api/##' | sort -u); do
-	case " $PROJECTS " in
+for api in $(cd "$ROOT" && cat $(ls -d $(printf '%s/used_apis ' $PROJECTS) 2>/dev/null) | sed 's#^_/api/##' | sort -u); do
+	case " $NAMES " in
 	*" $api "*) ;;
 	*)          apis="$apis $USER_NAME/api/$api" ;;
 	esac
@@ -72,7 +79,7 @@ archives=""
 for project in $PROJECTS; do
 	echo "=== Export of $project"
 	(cd "$ROOT" && goa export --depot-overwrite -C "$project")
-	archives="$archives $USER_NAME/bin/$ARCH/$project/$(cat "$ROOT/$project/version")"
+	archives="$archives $USER_NAME/bin/$ARCH/$(basename "$project")/$(cat "$ROOT/$project/version")"
 done
 
 
@@ -121,5 +128,5 @@ fi
 echo "=== Changes"
 git -C "$DEPOT_REPO" diff --cached --stat | tail -n 30
 
-git -C "$DEPOT_REPO" commit -q -m "Depot of $USER_NAME: $PROJECTS"
+git -C "$DEPOT_REPO" commit -q -m "Depot of $USER_NAME: $NAMES"
 git -C "$DEPOT_REPO" push
