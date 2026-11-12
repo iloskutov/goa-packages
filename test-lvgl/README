@@ -1,0 +1,11 @@
+Test of LVGL on Genode
+
+A client of the library 'lvgl': a scrolling list of 40 entries, a text area,
+and LVGL's on-screen keyboard. Taps on entries, the typed text, and the
+keyboard's OK are logged; 'config | verbose_input: yes' also logs the input
+events and what LVGL reads of them. 'windows: 2' opens a second window of
+the same content (GUI sessions "one" and "two"), to test several windows
+and their resizing under a window manager.
+
+The scenario 'lvgl_pixel' of 'repos/pixel' runs it on the Pixel 7,
+'lvgl_linux' of 'repos/muesli' in two windows on Linux.

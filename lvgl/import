@@ -1,0 +1,27 @@
+LICENSE   := MIT
+VERSION   := 9.6.0
+DOWNLOADS := lvgl.archive
+
+URL(lvgl) := https://github.com/lvgl/lvgl/archive/refs/tags/v$(VERSION).tar.gz
+SHA(lvgl) := b20ee3acc1bba13c62d854f9ebd62e4c51e0b443b1e0225892e86442defa84df
+DIR(lvgl) := src/lvgl
+
+#
+# Only the library: the archive also holds demos, docs, and tests (100 MiB)
+#
+TAR_OPT(lvgl) := --strip-components=1 --wildcards \
+                 'lvgl-$(VERSION)/src/*' 'lvgl-$(VERSION)/include/*' \
+                 'lvgl-$(VERSION)/lvgl.h' 'lvgl-$(VERSION)/lvgl_private.h' \
+                 'lvgl-$(VERSION)/lv_version.h' 'lvgl-$(VERSION)/LICENCE.txt'
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+#
+# The Genode glue and the build file join the sources
+#
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/
