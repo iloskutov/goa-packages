@@ -1,0 +1,63 @@
+Fänschterli, the phone shell of MüesliOS
+
+Two components, both LVGL clients of the window manager 'wm':
+
+:'faenschterli': the shell. Three windows: the status bar, the button bar
+  (launcher, running apps, keyboard), and the pages (launcher, running
+  apps) in the app area. It places every window by the rules it reports to
+  'window_layouter' ("rules"): the status bar and the button bar of fixed
+  height at the top and the bottom, the keyboard's row of fixed height
+  above the button bar while it is shown, the front app or a page in the
+  rest. The apps are listed in the ROM "catalog":
+
+  ! catalog
+  ! + app phone | title: Phone | binary: phone | ram: 64M | caps: 300
+  !             | color: #43a047
+
+  A tap on an app's tile starts it: the shell reports the config of the
+  init that runs the apps ("apps"), one start node per running app. The
+  running page brings an app to the front or stops it. The front app gets
+  the keyboard focus through the layouter's "focus_request". What is shown
+  is reported as "ui_state" ('state: app | active_app: phone', or 'state:
+  launcher'), for telephony to mark what the user sees as read. It
+  logs what
+  the user does ("faenschterli: start phone", "front", "stop", "keyboard
+  shown").
+
+  Floating above all rows, in translucent windows the shell places in the
+  screen's own layer below the status bar: a notification for 5 s, when
+  'notifications' (project 'telephony') lists a new one in its ROM
+  "notifications" and the app is not in front; a tap opens the app:
+
+  ! notifications
+  ! + notification | id: sms:+41790000000 | app: messages | title: +41790000000
+  !                | text: OK! | serial: 3
+
+  (a known 'id' with a new 'serial' is new); the incoming call while it
+  rings (ROM "call_state", 'state: incoming'), unless the Phone app is in
+  front, with Accept and Reject reported as "call_action" ("call_action |
+  seq: 1 | action: accept"), Accept bringing the Phone app to the front;
+  and the volume control (level, minus and plus) for 3 s after a volume
+  key, global keys of the GUI server to the shell's session "keys". The
+  level is reported as "volume" ("volume | level: 6"), for a mixer.
+
+  Config attributes: 'status_height', 'buttons_height', 'keyboard_height',
+  'notification_height', 'volume_height' (pixels), 'volume_up_key' and
+  'volume_down_key' (default KEY_VOLUMEUP and KEY_VOLUMEDOWN), and the names under which 'wm' sees the shell, the keyboard and
+  the init of the apps: 'shell_label' ("faenschterli"), 'keyboard_label'
+  ("keyboard"), 'runtime_label' ("runtime").
+
+:'faenschterli_keyboard': LVGL's keyboard in a window, placed in the
+  keyboard's row. Its keys go into the input chain through an Event
+  session, so they reach the focused app as a hardware keyboard's would.
+  A key is sent when the finger leaves it: while a finger is down, the GUI
+  server gives all input to the touched window (the keyboard), so a held
+  key cannot repeat into the app.
+
+Requirements of the GUI server: the domain of the desktop needs 'focus:
+transient' (a touch focuses a window only while it lasts), and the
+keyboard focus is the session of 'wm' labeled "focus".
+
+The scenarios 'phone_linux' and 'phone_pixel' of 'repos/muesli' run both
+behind the lock screen, with the apps Phone, Messages and Contacts, and
+'telephony', on a modem stub (Linux) or the phone's modem.
