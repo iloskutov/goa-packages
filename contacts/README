@@ -1,0 +1,8 @@
+Contacts: the contacts of 'contacts_service' (project 'telephony')
+
+The list, a contact with its numbers and Remove, and a new contact with a
+name and a number. An LVGL client of one GUI session and of a 'Contacts'
+session that may manage the contacts ('manage: yes' in the service's
+policy).
+
+ROM: the font 'LiberationSans-Regular.ttf'.
