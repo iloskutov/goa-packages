@@ -1,0 +1,133 @@
+Telephony of the phone: calls, SMS, contacts
+
+One component per function, talking through reports and ROMs. Telephony
+reports numbers only: who shows a number looks its name up at
+'contacts_service'.
+
+:modem_link:     the single writer of the modem's config ('rild_modem', or
+                 'modem_stub' on Linux): dials, answers, rejects and hangs
+                 up on the requests of the Phone app and of the shell's
+                 call card, switches mobile data, passes the SIM's PIN,
+                 and merges the SMS part of 'sms_store' into the config.
+                 Reports the call state and the network state.
+:call_log:       records each call (in, out, missed) as the modem's state
+                 shows it; missed calls are seen once the Phone app shows
+                 its log.
+:sms_store:      the received and sent SMS as chats; the outbox of the
+                 Messages app's SMS with their outcome; a chat is read
+                 while the Messages app shows it.
+:notifications:  the unseen missed calls and the unread chats, from the
+                 reports of 'call_log' and 'sms_store'.
+:contacts_service: the contacts, served as 'Contacts' sessions.
+:modem_stub:     a modem without a modem, for the UI on Linux.
+
+'call_log' and 'sms_store' keep their data in a file of their VFS
+('calls', 'messages'), written as a new file and renamed. With a RAM file
+system in the VFS the data lives until the next start.
+
+
+modem_link
+~~~~~~~~~~
+
+Requests (ROMs, each with a 'seq' that the client increments):
+
+! call_request | seq: 1 | action: dial | number: +41790000000   (Phone)
+! call_request | seq: 2 | action: accept|reject|hangup
+! call_action  | seq: 1 | action: accept|reject|hangup          (shell)
+! data_request | seq: 1 | enabled: yes|no
+
+ROMs 'modem_state' (the modem's 'state' report) and 'sms_config' (of
+'sms_store'). Reports:
+
+! modem_config   the config of 'rild_modem'
+! call_state | state: idle|incoming|outbound|alerting|active|unavailable
+!            | number | since | active_s | request_seq | action_seq
+! network_state | status | operator | technology | bars
+
+Config: '! config | attach_apn: internet | pin: 1234' ('pin': the SIM's,
+if it has one).
+
+
+call_log
+~~~~~~~~
+
+ROMs 'modem_state', 'phone_view' ('tab: recent' while the log is shown),
+'ui_state' (the shell's, the shown app), and 'call_request' and
+'call_action' as 'modem_link': a call the user refused is logged as missed,
+but seen. Report:
+
+! call_log | missed_total: 3
+! + call | number | direction: in|out|missed | time | duration_s | seen
+
+
+sms_store
+~~~~~~~~~
+
+ROMs 'modem_state', 'sms_request' of the Messages app, 'messages_view'
+('chat: <number>' while a chat is open), 'ui_state'. Reports:
+
+! sms_request | seq: 3 | to: +41790000000 | text: Hello
+!
+! messages | request_seq | request_chat: <the chat that request's SMS is in>
+! + chat | number | unread
+!   + msg | id | dir: in|out | time | text | state | read
+!
+! sms_config   the SMS part of the modem's config, for 'modem_link'
+
+A text holds up to 480 bytes of UTF-8 (160 characters of the GSM alphabet);
+a longer one is cut at a character. A chat is all messages of one
+subscriber, in whatever format the number comes ('079..', '+4179..'). A
+received message is acknowledged to the modem once it is stored. A message
+the modem does not report as sent or failed within 5 minutes has failed, as
+has one for which the outbox (16 messages) had no room.
+
+
+notifications
+~~~~~~~~~~~~~
+
+ROMs 'call_log' and 'messages'. Report:
+
+! notifications
+! + notification | id: sms:+41790000000 | app: messages | kind: sms
+!                | title: +41790000000 | text | count | serial | time
+! + notification | id: call:missed | app: phone | kind: missed_call
+!                | title: <number> | text: Missed call | count | serial | time
+
+A new 'serial' of a known 'id' is new.
+
+
+contacts_service
+~~~~~~~~~~~~~~~~
+
+! config
+! + vfs | + ram
+! + policy | label_prefix: phone | read: yes
+! + policy | label_prefix: contacts | manage: yes
+
+The contacts are kept in the file 'contacts/store' of the VFS, read at the
+start and written after each change. Initial contacts are such a file, e.g.
+imported into the RAM file system ('+ import | + dir contacts | + rom
+store'):
+
+! contacts | next_id: 2
+! + contact | id: 1 | name: Alice
+!   + number | label: mobile | value: +41760000001
+
+Every client with a policy may look a number up; 'read: yes' may list
+the contacts (a contact picker), 'manage: yes' may change them. A client
+without a policy gets no session. Two numbers are the same if their
+digits are, without a leading '00' or '0', or if one ends with the other
+and the shorter has at least 7 digits.
+
+
+modem_stub
+~~~~~~~~~~
+
+Reads 'config' (as 'rild_modem'), reports 'state'. An incoming call or
+SMS on request:
+
+! stub_control | seq: 1 | action: incoming_call | number: +491705550101
+! stub_control | seq: 2 | action: incoming_sms | number: ... | text: ...
+
+With 'stub_settings | hotkeys: yes' also by keys of a GUI session
+"input": F6 rings, F7 delivers an SMS.
