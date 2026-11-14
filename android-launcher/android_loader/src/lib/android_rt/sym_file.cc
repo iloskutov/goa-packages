@@ -603,12 +603,11 @@ extern "C" {
 	unsigned long art_getauxval(unsigned long type)
 	{
 		enum { AT_PAGESZ = 6, AT_HWCAP = 16, AT_RANDOM = 25, AT_HWCAP2 = 26 };
-		static uint8_t random_bytes[16] = { 0x5a, 0xa5, 0x3c, 0xc3 };
 		switch (type) {
 		case AT_PAGESZ: return 4096;
 		case AT_HWCAP:  return 0;
 		case AT_HWCAP2: return 0;
-		case AT_RANDOM: return (unsigned long)random_bytes;
+		case AT_RANDOM: return (unsigned long)Android_rt::at_random();
 		}
 		set_errno(2);                           /* ENOENT */
 		return 0;

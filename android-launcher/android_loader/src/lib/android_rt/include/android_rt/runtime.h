@@ -72,6 +72,12 @@ namespace Android_rt {
 	Overrides           &overrides();
 
 	/**
+	 * The 16 random bytes of the auxiliary vector (AT_RANDOM), filled by
+	 * start_program
+	 */
+	unsigned char const *at_random();
+
+	/**
 	 * Holds the lock of dlopen and dlsym, which guards the linker's objects
 	 *
 	 * The lock is recursive. It is taken before the one of the thread
@@ -179,6 +185,10 @@ namespace Android_rt {
 	 * Sets up the bionic TLS block, runs all constructors in dependency
 	 * order and enters the program's _start with a Linux-style argument
 	 * block on this thread's stack.
+	 *
+	 * The stack-guard canary and the bytes of AT_RANDOM come from the libc's
+	 * random device ('rng' of its config). Without one, the program does not
+	 * start: bionic code takes these values as secret.
 	 */
 	[[noreturn]] void start_program(Android_elf::Linker &, Android_elf::Memory &,
 	                                Overrides &, int argc, char const * const *argv,

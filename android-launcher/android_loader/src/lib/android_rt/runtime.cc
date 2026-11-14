@@ -17,7 +17,6 @@
 #include <base/mutex.h>
 #include <util/string.h>
 #include <cpu/cache.h>
-#include <trace/timestamp.h>
 
 #include <errno.h>
 #include <stdlib.h>
@@ -49,6 +48,7 @@ namespace {
 	bool       verbose_start;
 	char const *argv0 = "android";
 	uint64_t   canary;
+	uint8_t    random_bytes[16];   /* AT_RANDOM */
 
 	/*
 	 * Thread blocks: 64 bytes below tp (tp-8 = bionic slot -1, tp-16 =
@@ -69,6 +69,8 @@ char const *Android_rt::program_name() { return argv0; }
 void Android_rt::verbose(bool v) { verbose_start = v; }
 Memory &Android_rt::memory() { return *program_memory; }
 Android_rt::Overrides &Android_rt::overrides() { return *program_overrides; }
+
+unsigned char const *Android_rt::at_random() { return random_bytes; }
 
 
 void Android_rt::set_tp(void *tp) { asm volatile ("msr tpidr_el0, %0" :: "r"(tp)); }
@@ -316,9 +318,15 @@ void Android_rt::start_program(Linker &linker, Memory &mem, Android_rt::Override
 	program_memory    = &mem;
 	program_overrides = &ov;
 
-	/* stack-guard canary: slot 5 and __stack_chk_guard hold the same value */
-	canary = Genode::Trace::timestamp();
-	canary ^= canary << 21; canary ^= canary >> 35; canary ^= canary << 4;
+	/* secrets of bionic code: the stack-guard canary and AT_RANDOM */
+	if (getentropy(&canary, sizeof(canary)) != 0
+	 || getentropy(random_bytes, sizeof(random_bytes)) != 0) {
+		Genode::error("android_rt: no random numbers, the libc's config needs "
+		              "'rng' (e.g. /dev/random of the VFS plugin 'jitterentropy')");
+		::exit(1);
+	}
+
+	/* slot 5 and __stack_chk_guard hold the same value */
 	canary &= ~0xffull;                     /* like glibc: a zero low byte */
 	art___stack_chk_guard = canary;
 

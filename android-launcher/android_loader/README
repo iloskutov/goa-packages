@@ -24,12 +24,17 @@ given by the config:
 ! + profile | lib: android_profile_cbd.lib.so
 ! + vfs
 !   ...
-! + libc | stdout: /dev/log | stderr: /dev/log
+!   + dir dev | + log | + jitterentropy random
+! + libc | stdout: /dev/log | stderr: /dev/log | rng: /dev/random
 
 A 'chardev' node turns every open of a device node below its prefix into an
 Android_chardev session labeled with the node's name. A profile library
 ('android_profile_cbd.lib.so' for cbd) holds what is specific to one program,
 e.g., the commands cbd runs with system().
+
+The libc's random device ('rng') is required: the stack-guard canary of the
+Android objects and the 16 bytes of AT_RANDOM, which bionic code treats as
+secret, are read from it at start. Without one, the program does not start.
 
 The wall-clock time needs a real-time clock of the libc ('rtc: /dev/rtc' at
 the 'libc' node, with the file in the VFS). Without one, the program gets no
