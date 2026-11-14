@@ -41,7 +41,8 @@ PROJECTS="mesa26 mesa26_egl glmark2_26 usb_acm
           android-launcher/android_prop android-launcher/android_binder
           android-launcher/android_loader android-launcher/modem_orchestrator
           android-launcher/rild_modem android-launcher/modem_console
-          android-launcher/test-android_unwind"
+          android-launcher/test-android_unwind
+          lvgl test-lvgl telephony faenschterli phone messages contacts"
 
 # the names of the projects, the last element of their directories
 NAMES=$(for p in $PROJECTS; do basename "$p"; done | tr '\n' ' ')
