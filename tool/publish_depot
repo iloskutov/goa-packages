@@ -6,11 +6,20 @@
 #
 # 1. Create the API archives of the Genode tree that the projects use.
 # 2. Export the projects with Goa, replacing the archives of their versions.
-# 3. Drop the published archives whose content differs from the depot, because
+# 3. Write the index of the pkgs for the Sculpt version of the tree
+#    (<user>/index/<version>, what 'lf depot sync' and 'lf depot list' read).
+# 4. Check that the Genode archives the pkgs list are those Genode Labs
+#    released: downloaded with their signatures into the public directory
+#    (repos/muesli/tool/mueslios_depot fetch). They are not ours to sign, the
+#    phone downloads them from depot.genode.org.
+# 5. Drop our published archives whose content differs from the depot, because
 #    'tool/depot/publish' skips an archive that has a signature.
-# 4. Compress and sign what is missing into the public directory of the tree.
-#    This needs the secret key and may ask for its passphrase.
-# 5. Copy the public directory to the repository of the depot, commit, and push.
+# 6. Compress and sign what is missing into the public directory of the tree:
+#    the pkgs (with the archives they list), the bin archives of the projects
+#    without pkg, and the index. This needs the secret key and may ask for its
+#    passphrase.
+# 7. Copy our part of the public directory to the repository of the depot,
+#    commit, and push.
 #
 # Archives with unchanged content keep their files, so that a run only adds what
 # really changed to the repository of the depot.
@@ -42,7 +51,8 @@ PROJECTS="mesa26 mesa26_egl glmark2_26 usb_acm
           android-launcher/android_loader android-launcher/modem_orchestrator
           android-launcher/rild_modem android-launcher/modem_console
           android-launcher/test-android_unwind
-          lvgl test-lvgl telephony faenschterli phone messages contacts"
+          lvgl test-lvgl liberation_fonts telephony faenschterli phone messages
+          contacts"
 
 # the names of the projects, the last element of their directories
 NAMES=$(for p in $PROJECTS; do basename "$p"; done | tr '\n' ' ')
@@ -77,11 +87,61 @@ echo "=== API archives"
 #
 
 archives=""
+pkgs=""
 for project in $PROJECTS; do
 	echo "=== Export of $project"
 	(cd "$ROOT" && goa export --depot-overwrite -C "$project")
-	archives="$archives $USER_NAME/bin/$ARCH/$(basename "$project")/$(cat "$ROOT/$project/version")"
+	name=$(basename "$project")
+	version=$(cat "$ROOT/$project/version")
+	if [ -f "$ROOT/$project/pkg/runtime" ]; then
+		archives="$archives $USER_NAME/pkg/$ARCH/$name/$version"
+		pkgs="$pkgs $USER_NAME/pkg/$name/$version"
+	elif [ -d "$GENODE_DIR/depot/$USER_NAME/bin/$ARCH/$name/$version" ]; then
+		archives="$archives $USER_NAME/bin/$ARCH/$name/$version"
+	fi
 done
+
+
+#
+# The index of the pkgs, for the Sculpt version of the tree
+#
+
+sculpt_version=$(sed -n 's/^proc sculpt_version { } { return "\(.*\)" }$/\1/p' \
+                     "$GENODE_DIR/repos/gems/run/sculpt.run")
+[ -n "$sculpt_version" ] || die "no sculpt_version in repos/gems/run/sculpt.run"
+
+index=$USER_NAME/index/$sculpt_version
+mkdir -p "$GENODE_DIR/depot/$USER_NAME/index"
+{
+	echo "index"
+	echo "+ supports | arch: $ARCH"
+	echo
+	echo "+ index Phone"
+	for pkg in $pkgs; do
+		echo "  + pkg | path: $pkg | info: $(head -1 "$GENODE_DIR/depot/$pkg/README")"
+	done
+	echo "-"
+} > "$GENODE_DIR/depot/$index"
+echo "=== Index $index"
+cat "$GENODE_DIR/depot/$index"
+
+
+#
+# The Genode archives the pkgs list must be the released ones
+#
+
+dependencies=$("$GENODE_DIR/tool/depot/dependencies" $archives)
+
+missing=""
+for archive in $(echo "$dependencies" | sort -u); do
+	case $archive in
+	"$USER_NAME"/*) ;;
+	*) [ -f "$PUBLIC_DIR/$archive.tar.xz.sig" ] || missing="$missing $archive" ;;
+	esac
+done
+[ -z "$missing" ] ||
+	die "not downloaded as released (run repos/muesli/tool/mueslios_depot fetch" \
+	    "in the Genode tree, or add them to its list):$missing"
 
 
 #
@@ -93,9 +153,7 @@ echo "=== Comparison with the published archives"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-dependencies=$("$GENODE_DIR/tool/depot/dependencies" $archives)
-
-for archive in $(echo "$dependencies" | sort -u); do
+for archive in $(echo "$dependencies" | grep "^$USER_NAME/" | sort -u); do
 
 	published="$PUBLIC_DIR/$archive.tar.xz"
 	[ -f "$published" ] || continue
@@ -115,7 +173,7 @@ done
 #
 
 echo "=== Signing"
-"$GENODE_DIR/tool/depot/publish" $archives PUBLIC_DIR="$PUBLIC_DIR"
+"$GENODE_DIR/tool/depot/publish" $archives $index PUBLIC_DIR="$PUBLIC_DIR"
 
 rsync -a --delete "$PUBLIC_DIR/$USER_NAME/" "$DEPOT_REPO/$USER_NAME/"
 
