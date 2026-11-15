@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <base/attached_rom_dataspace.h>
 #include <base/log.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,16 @@
 #include "lvgl_genode.h"
 
 using namespace Genode;
+
+
+/*
+ * LVGL's performance monitor logs the frame rate of each display every
+ * second; it runs only with '+ lvgl | perf_monitor: yes' in the config of
+ * the component (read by the runtime). Otherwise each display's monitor is
+ * paused at once, and the line the monitor logs when a display is created
+ * is dropped.
+ */
+static bool _perf_monitor = false;
 
 
 /* LVGL's tick callback carries no context */
@@ -58,6 +69,8 @@ static void _log(lv_log_level_t, char const *msg)
 	size_t len = ::strlen(msg);
 	while (len && (msg[len - 1] == '\n' || msg[len - 1] == '\r'))
 		len--;
+	if (!_perf_monitor && !::strncmp(msg, "sysmon:", 7))
+		return;
 	log("lvgl: ", Cstring(msg, len));
 }
 
@@ -65,6 +78,12 @@ static void _log(lv_log_level_t, char const *msg)
 Lvgl_genode::Runtime::Runtime(Env &env) : _env(env)
 {
 	_tick_timer = &_timer;
+
+	{
+		Attached_rom_dataspace const config { env, "config" };
+		config.node().with_optional_sub_node("lvgl", [&] (Node const &lvgl) {
+			_perf_monitor = lvgl.attribute_value("perf_monitor", false); });
+	}
 
 	Libc::with_libc([&] {
 		lv_init();
@@ -235,6 +254,8 @@ void Lvgl_genode::Window::_apply_size(Area size)
 		if (!_display) {
 			_display = lv_display_create(int32_t(size.w), int32_t(size.h));
 			lv_display_set_user_data(_display, this);
+			if (!_perf_monitor)
+				lv_sysmon_performance_pause(_display);
 			lv_display_set_color_format(_display, _alpha ? LV_COLOR_FORMAT_ARGB8888
 			                                             : LV_COLOR_FORMAT_XRGB8888);
 			lv_display_set_buffers(_display, _render_buf, nullptr, buf_size,

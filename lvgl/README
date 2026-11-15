@@ -30,8 +30,13 @@ the entrypoint.
 The configuration ('lv_conf.h', part of the API) enables the Montserrat fonts
 32 and 48 (32 the default), TrueType fonts of any size from a font file in
 memory ('lv_tiny_ttf_create_data', e.g. of a ROM), and 400 dpi, and LVGL's performance monitor, which
-logs the frame rate and render time every second. 'Window' takes
-'verbose_input' to log every input event and what LVGL reads of it.
+logs the frame rate and render time every second. The monitor is paused
+unless the component's config enables it:
+
+! config
+! + lvgl | perf_monitor: yes
+
+'Window' takes 'verbose_input' to log every input event and what LVGL reads of it.
 
 The project 'test-lvgl' is a client, run by the scenario 'lvgl_pixel' of
 'repos/pixel'.
