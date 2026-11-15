@@ -14,8 +14,16 @@ Two components, both LVGL clients of the window manager 'wm':
   ! + app phone | title: Phone | binary: phone | ram: 64M | caps: 300
   !             | color: #43a047
 
-  A tap on an app's tile starts it: the shell reports the config of the
-  init that runs the apps ("apps"), one start node per running app. The
+  The catalog is read anew when it changes (an app installed or
+  removed). A tap on an app's tile starts it: the shell reports the
+  config of the init that runs the apps ("apps"), one start node per
+  running app. With 'apps: names' in the config, it reports only the
+  names of the running apps, and the system starts them as its catalog
+  says (MüesliOS: Chacheli):
+
+  ! apps
+  ! + app phone
+ The
   running page brings an app to the front or stops it. The front app gets
   the keyboard focus through the layouter's "focus_request". What is shown
   is reported as "ui_state" ('state: app | active_app: phone', or 'state:
@@ -45,7 +53,8 @@ Two components, both LVGL clients of the window manager 'wm':
   'notification_height', 'volume_height' (pixels), 'volume_up_key' and
   'volume_down_key' (default KEY_VOLUMEUP and KEY_VOLUMEDOWN), and the names under which 'wm' sees the shell, the keyboard and
   the init of the apps: 'shell_label' ("faenschterli"), 'keyboard_label'
-  ("keyboard"), 'runtime_label' ("runtime").
+  ("keyboard"), 'runtime_label' ("runtime"; empty: 'wm' sees an app's
+  windows under the app's name, as for apps the system starts).
 
 :'faenschterli_keyboard': LVGL's keyboard in a window, placed in the
   keyboard's row. Its keys go into the input chain through an Event

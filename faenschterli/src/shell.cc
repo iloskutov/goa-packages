@@ -13,11 +13,14 @@
  *   keyboard   fixed height, only while shown
  *   buttons    fixed height
  *
- * The apps come from the ROM "catalog". A tap on an app's tile starts it:
- * the shell reports the config of the init that runs the apps ("apps"),
- * one start node per running app. The running page brings an app to the
- * front or stops it. The front app gets the keyboard focus through the
- * layouter's "focus_request".
+ * The apps come from the ROM "catalog", read anew when it changes. A tap
+ * on an app's tile starts it: the shell reports the config of the init
+ * that runs the apps ("apps"), one start node per running app, or with
+ * 'apps: names' in its config only the names of the running apps, for the
+ * system to start them (MüesliOS: Chacheli starts them as the catalog
+ * says). The running page brings an app to the front or stops it. The
+ * front app gets the keyboard focus through the layouter's
+ * "focus_request".
  *
  * Above all rows, in the screen's own layer, the shell shows floating
  * windows with an alpha channel, below the status bar:
@@ -98,6 +101,7 @@ struct Faenschterli::App
 	unsigned        caps    = 0;
 	Color           color   { };
 	bool            running = false;
+	bool            window  = false;  /* a window in the last window list */
 
 	Title initial() const
 	{
@@ -113,11 +117,14 @@ struct Faenschterli::App
 
 
 /*
- * The installed apps, hand-written for now:
+ * The installed apps:
  *
  *   catalog
  *   + app phone | title: Phone | binary: phone | ram: 48M | caps: 300
  *               | color: #43a047
+ *
+ * ('binary', 'ram', 'caps' for the init of the apps; sub nodes are not the
+ * shell's business)
  */
 struct Faenschterli::Catalog
 {
@@ -126,19 +133,45 @@ struct Faenschterli::Catalog
 	App      apps[MAX] { };
 	unsigned count = 0;
 
-	Catalog(Node const &catalog)
+	/**
+	 * Take the apps of a new catalog, the running ones stay running
+	 */
+	void update(Node const &catalog)
 	{
+		App      old[MAX] { };
+		unsigned old_count = count;
+		for (unsigned i = 0; i < count; i++)
+			old[i] = apps[i];
+
+		count = 0;
 		catalog.for_each_sub_node("app", [&] (Node const &node) {
 			if (count == MAX)
 				return;
 			App &app = apps[count++];
+			app = App { };
 			app.name   = node.attribute_value("name",   Name());
 			app.title  = node.attribute_value("title",  Title(app.name));
 			app.binary = node.attribute_value("binary", app.name);
 			app.ram    = node.attribute_value("ram",    Number_of_bytes(32*1024*1024));
 			app.caps   = node.attribute_value("caps",   300u);
 			app.color  = node.attribute_value("color",  Color::rgb(0x60, 0x60, 0x60));
+			for (unsigned i = 0; i < old_count; i++)
+				if (old[i].name == app.name) {
+					app.running = old[i].running;
+					app.window  = old[i].window;
+				}
 		});
+	}
+
+	Catalog(Node const &catalog) { update(catalog); }
+
+	/* index of an app, -1 if there is none of the name */
+	int index(Name const &name) const
+	{
+		for (unsigned i = 0; i < count; i++)
+			if (apps[i].name == name)
+				return int(i);
+		return -1;
 	}
 
 	void for_each(auto const &fn)
@@ -374,7 +407,7 @@ struct Faenschterli::Pages : Lvgl_genode::Window::Ui
 	Catalog &_catalog;
 
 	lv_obj_t *_launcher = nullptr, *_running = nullptr, *_running_list = nullptr;
-	lv_obj_t *_notes    = nullptr;
+	lv_obj_t *_notes    = nullptr, *_grid    = nullptr;
 
 	bool _show_launcher = true;
 
@@ -450,15 +483,15 @@ struct Faenschterli::Pages : Lvgl_genode::Window::Ui
 		lv_obj_set_scrollable(screen, false);
 
 		_launcher = _page(screen, "Apps");
-		lv_obj_t *grid = lv_obj_create(_launcher);
-		lv_obj_set_size(grid, lv_pct(100), LV_SIZE_CONTENT);
-		lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, 0);
-		lv_obj_set_style_border_width(grid, 0, 0);
-		lv_obj_set_style_pad_all(grid, 0, 0);
-		lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-		lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_SPACE_EVENLY,
+		_grid = lv_obj_create(_launcher);
+		lv_obj_set_size(_grid, lv_pct(100), LV_SIZE_CONTENT);
+		lv_obj_set_style_bg_opa(_grid, LV_OPA_TRANSP, 0);
+		lv_obj_set_style_border_width(_grid, 0, 0);
+		lv_obj_set_style_pad_all(_grid, 0, 0);
+		lv_obj_set_flex_flow(_grid, LV_FLEX_FLOW_ROW_WRAP);
+		lv_obj_set_flex_align(_grid, LV_FLEX_ALIGN_SPACE_EVENLY,
 		                      LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-		_catalog.for_each([&] (unsigned i, App const &app) { _tile(grid, i, app); });
+		update_apps();
 
 		_notes = lv_obj_create(_launcher);
 		lv_obj_set_size(_notes, lv_pct(100), LV_SIZE_CONTENT);
@@ -523,6 +556,15 @@ struct Faenschterli::Pages : Lvgl_genode::Window::Ui
 			if (_note_count < MAX_NOTES)
 				_note[_note_count++] = { title, text, app }; });
 		_update_notes();
+	}
+
+	/* the tiles of the launcher, after a change of the catalog */
+	void update_apps()
+	{
+		if (!_grid) return;
+
+		lv_obj_clean(_grid);
+		_catalog.for_each([&] (unsigned i, App const &app) { _tile(_grid, i, app); });
 	}
 
 	void show(bool launcher)
@@ -841,11 +883,14 @@ struct Faenschterli::Main : Action
 	Label const _keyboard_label = _config_node.attribute_value("keyboard_label", Label("keyboard"));
 	Label const _runtime_label  = _config_node.attribute_value("runtime_label",  Label("runtime"));
 
+	/* report the names of the running apps, not the config of an init */
+	bool const _names = _config_node.attribute_value("apps", Name("init")) == "names";
+
 	Catalog _catalog { _catalog_rom.node() };
 
 	Expanding_reporter _rules_reporter { _env, "rules",         "rules" };
 	Expanding_reporter _focus_reporter { _env, "focus_request", "focus_request" };
-	Expanding_reporter _apps_reporter  { _env, "config",        "apps" };
+	Expanding_reporter _apps_reporter  { _env, _names ? "apps" : "config", "apps" };
 	Expanding_reporter _volume_reporter { _env, "volume",       "volume" };
 	Expanding_reporter _call_action     { _env, "call_action",  "call_action" };
 	Expanding_reporter _ui_state        { _env, "ui_state",     "ui_state" };
@@ -991,8 +1036,13 @@ struct Faenschterli::Main : Action
 	Signal_handler<Main> _window_list_handler {
 		_env.ep(), *this, &Main::_handle_window_list };
 
-	Label _app_label(unsigned i) const {
-		return Label(_runtime_label, " -> ", _catalog.apps[i].name); }
+	/* an app's windows, without a runtime label just its name */
+	Label _app_label(unsigned i) const
+	{
+		Name const &name = _catalog.apps[i].name;
+		return _runtime_label.length() > 1 ? Label(_runtime_label, " -> ", name)
+		                                   : Label(name);
+	}
 
 	void _gen_rules()
 	{
@@ -1060,6 +1110,14 @@ struct Faenschterli::Main : Action
 
 	void _gen_apps()
 	{
+		if (_names) {
+			_apps_reporter.generate([&] (Generator &g) {
+				_catalog.for_each([&] (unsigned, App const &app) {
+					if (app.running)
+						g.node("app", [&] { g.attribute("name", app.name); }); }); });
+			return;
+		}
+
 		_apps_reporter.generate([&] (Generator &g) {
 
 			g.node("parent-provides", [&] {
@@ -1147,17 +1205,61 @@ struct Faenschterli::Main : Action
 	void _handle_window_list()
 	{
 		_window_list.update();
+
+		/*
+		 * An app that the system started without a tap (MüesliOS: 'lf apps
+		 * start') runs as soon as its window appears: it comes to the front.
+		 * A window that was there before does not count: that of a stopped
+		 * app stays in the list until the app is gone.
+		 */
+		_catalog.for_each([&] (unsigned i, App &app) {
+			Label const prefix { _app_label(i), " -> " };
+			bool window = false;
+			_window_list.node().for_each_sub_node("window", [&] (Node const &w) {
+				Label const label = w.attribute_value("label", Label());
+				if (!strcmp(label.string(), prefix.string(), prefix.length() - 1))
+					window = true; });
+
+			bool const appeared = window && !app.window;
+			app.window = window;
+			if (appeared && !app.running)
+				start(i); });
+
 		_gen_focus_request();
 	}
 
 	/* index of an app in the catalog, -1 if there is none of the name */
-	int _app_index(Name const &name)
+	int _app_index(Name const &name) { return _catalog.index(name); }
+
+	/* apps installed or removed: the tiles, the running apps, the front app */
+	void _handle_catalog()
 	{
-		int index = -1;
-		_catalog.for_each([&] (unsigned i, App const &app) {
-			if (app.name == name) index = int(i); });
-		return index;
+		if (_runtime.in_lvgl()) {
+			Signal_transmitter(_catalog_handler).submit();
+			return;
+		}
+
+		Name const front = _front >= 0 ? _catalog.apps[_front].name : Name();
+		Name const noted = _notification_app >= 0
+		                 ? _catalog.apps[_notification_app].name : Name();
+
+		_catalog_rom.update();
+		_catalog.update(_catalog_rom.node());
+
+		_front            = _catalog.index(front);
+		_notification_app = _catalog.index(noted);
+		if (_front < 0 && _page == Page::NONE)
+			_page = Page::LAUNCHER;
+
+		_pages.update_apps();
+		_pages.update_running();
+		_gen_apps();
+		_update();
+		_runtime.run();
 	}
+
+	Signal_handler<Main> _catalog_handler {
+		_env.ep(), *this, &Main::_handle_catalog };
 
 	/* a new notification: shown unless its app is in front */
 	void _handle_notifications()
@@ -1361,6 +1463,7 @@ struct Faenschterli::Main : Action
 		_volume_timer       = _one_shot(_volume_timeout,       *this);
 
 		_window_list.sigh(_window_list_handler);
+		_catalog_rom.sigh(_catalog_handler);
 		_notifications_rom.sigh(_notifications_handler);
 		_call_state_rom   .sigh(_call_state_handler);
 
