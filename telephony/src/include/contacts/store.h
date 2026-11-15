@@ -3,7 +3,9 @@
  * \author Ivan Loskutov
  * \date   2026-10-01
  *
- * The model of the contacts service, free of session and file code.
+ * The model of 'contacts_service', free of file code. Its clients load
+ * the service's report "contacts" into one ('contacts/rom.h') to list
+ * the contacts and to look numbers up.
  *
  * A number matches another one when their normal forms (digits only,
  * without a leading '00' or a leading national '0') are equal, or when
@@ -25,8 +27,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-#ifndef _CONTACTS_STORE_H_
-#define _CONTACTS_STORE_H_
+#ifndef _INCLUDE__CONTACTS__STORE_H_
+#define _INCLUDE__CONTACTS__STORE_H_
 
 /* Genode includes */
 #include <base/log.h>
@@ -34,7 +36,7 @@
 #include <util/misc_math.h>
 
 /* contacts includes */
-#include <contacts_session/types.h>
+#include <contacts/types.h>
 #include <phone_number.h>
 
 namespace Contacts { struct Contacts_store; }
@@ -413,4 +415,4 @@ struct Contacts::Contacts_store
 	}
 };
 
-#endif /* _CONTACTS_STORE_H_ */
+#endif /* _INCLUDE__CONTACTS__STORE_H_ */

@@ -5,9 +5,9 @@
  *
  * A list of the contacts, a tap shows one with its numbers and a button
  * to remove it; the plus button adds a contact with a name and a number
- * typed in. The contacts are those of a 'Contacts' session that may manage
- * them; 'phone_service' looks the names up for the Phone and Messages
- * apps. A change by anyone is shown at once (the session's signal). What
+ * typed in. The contacts are the ROM "contacts" of 'contacts_service', the
+ * changes go to it as the report "contacts_request" ('contacts/rom.h').
+ * A change is shown once the service reports it. What
  * the user does is logged:
  *
  *   contacts: add Anna +41790000000
@@ -21,7 +21,7 @@
 #include <base/attached_rom_dataspace.h>
 #include <base/log.h>
 #include <libc/component.h>
-#include <contacts_session/connection.h>
+#include <contacts/rom.h>
 
 #include <lvgl_genode.h>
 
@@ -34,7 +34,8 @@ struct Contacts_app::Main : Lvgl_genode::Window::Ui
 
 	Genode::Attached_rom_dataspace _ttf;
 
-	Contacts::Connection _contacts { _env };
+	Contacts::Rom      _contacts { _env };
+	Contacts::Requests _requests { _env, _contacts };
 
 	lv_font_t *_font(int32_t px)
 	{
@@ -171,10 +172,9 @@ struct Contacts_app::Main : Lvgl_genode::Window::Ui
 			return;
 
 		Genode::log("contacts: remove ", Genode::Cstring(lv_label_get_text(main._name)));
-		main._contacts.remove(Contacts::Id { main._shown });
+		main._requests.remove(Contacts::Id { main._shown });
 		main._shown = 0;
 		main._show(main._list_page);
-		main._update_list();
 	}
 
 	static void _add(lv_event_t *e)
@@ -200,19 +200,11 @@ struct Contacts_app::Main : Lvgl_genode::Window::Ui
 			return;
 
 		Genode::log("contacts: add ", name, " ", number);
-		Contacts::Added const added = main._contacts.add(name);
-		if (added.result != Contacts::Result::OK) {
-			Genode::warning("contacts: '", name, "' not added");
-			return;
-		}
-		if (number.length() > 1
-		 && main._contacts.add_number(added.id, "mobile", number) != Contacts::Result::OK)
-			Genode::warning("contacts: number '", number, "' not added");
+		main._requests.add(name, "mobile", number);
 
 		lv_textarea_set_text(main._new_name,   "");
 		lv_textarea_set_text(main._new_number, "");
 		main._show(main._list_page);
-		main._update_list();
 	}
 
 	/* the name field's Enter moves on to the number */

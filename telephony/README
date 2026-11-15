@@ -18,7 +18,8 @@ reports numbers only: who shows a number looks its name up at
                  while the Messages app shows it.
 :notifications:  the unseen missed calls and the unread chats, from the
                  reports of 'call_log' and 'sms_store'.
-:contacts_service: the contacts, served as 'Contacts' sessions.
+:contacts_service: the contacts, reported as "contacts", changed by the
+                 ROM "contacts_request".
 :modem_stub:     a modem without a modem, for the UI on Linux.
 
 'call_log' and 'sms_store' keep their data in a file of their VFS
@@ -101,8 +102,6 @@ contacts_service
 
 ! config
 ! + vfs | + ram
-! + policy | label_prefix: phone | read: yes
-! + policy | label_prefix: contacts | manage: yes
 
 The contacts are kept in the file 'contacts/store' of the VFS, read at the
 start and written after each change. Initial contacts are such a file, e.g.
@@ -113,11 +112,19 @@ store'):
 ! + contact | id: 1 | name: Alice
 !   + number | label: mobile | value: +41760000001
 
-Every client with a policy may look a number up; 'read: yes' may list
-the contacts (a contact picker), 'manage: yes' may change them. A client
-without a policy gets no session. Two numbers are the same if their
-digits are, without a leading '00' or '0', or if one ends with the other
-and the shorter has at least 7 digits.
+They are reported as "contacts" in the same format, with the 'seq' and
+'result' of the last request. Changes come as ROM "contacts_request":
+
+! contacts_request | seq: 8 | action: add | name: Bob | label: mobile
+!                  | number: +41760000002
+! contacts_request | seq: 9 | action: remove | id: 1
+
+(also 'rename', 'add_number', 'remove_number'). A client that gets the
+report as ROM "contacts" may list the contacts and look numbers up, a
+client with a route to "contacts_request" may change them; the header
+'contacts/rom.h' of the api archive does both. Two numbers are the same if
+their digits are, without a leading '00' or '0', or if one ends with the
+other and the shorter has at least 7 digits.
 
 
 modem_stub

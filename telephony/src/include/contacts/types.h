@@ -1,17 +1,17 @@
 /*
- * \brief  Data types of the contacts session
+ * \brief  Data types of the contacts
  * \author Ivan Loskutov
  * \date   2026-10-01
  *
- * Plain data, shared by the session interface and the contacts store.
+ * Plain data of the contacts store ('contacts/store.h') and its clients.
  */
 
 /*
  * SPDX-License-Identifier: MIT
  */
 
-#ifndef _INCLUDE__CONTACTS_SESSION__TYPES_H_
-#define _INCLUDE__CONTACTS_SESSION__TYPES_H_
+#ifndef _INCLUDE__CONTACTS__TYPES_H_
+#define _INCLUDE__CONTACTS__TYPES_H_
 
 #include <util/string.h>
 
@@ -31,4 +31,4 @@ namespace Contacts {
 	struct Added   { Result result; Id id; };
 }
 
-#endif /* _INCLUDE__CONTACTS_SESSION__TYPES_H_ */
+#endif /* _INCLUDE__CONTACTS__TYPES_H_ */

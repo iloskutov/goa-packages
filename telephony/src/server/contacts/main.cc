@@ -1,22 +1,24 @@
 /*
- * \brief  Contacts service: owns the contacts, answers lookups
+ * \brief  Contacts service: owns the contacts, reports them
  * \author Ivan Loskutov
  * \date   2026-10-01
  *
  * The contacts are kept in 'Contacts_store' and in the file
  * 'contacts/store' of the service's VFS ('Store_file': written as a new
- * file and renamed, a file that does not parse is kept as '.bad'). A client's rights come from the
- * policy for its session label:
+ * file and renamed, a file that does not parse is kept as '.bad').
  *
- *   config
- *   + vfs | + fs
- *   + policy | label_prefix: some_service              (lookup)
- *   + policy | label_prefix: phone | read: yes         (lookup and list)
- *   + policy | label_prefix: contacts | manage: yes    (lookup, list, and manage)
+ * They are reported as "contacts", in the format of the store, with the
+ * 'seq' of the last request and its 'result' (ok, invalid, full,
+ * unknown). Changes come as ROM "contacts_request" ('contacts/rom.h'):
  *
- * A client without policy gets no session. Every session call is
- * answered from memory. The file is written after the call that changed
- * the contacts has returned.
+ *   contacts_request | seq: 8 | action: add | name: Bob | label: mobile
+ *                    | number: +41760000002
+ *   contacts_request | seq: 9 | action: remove | id: 1
+ *
+ * Who gets the report may list the contacts and look numbers up, who
+ * gets a route to the request ROM may change them: the scenario decides
+ * by its routes. The request in the ROM at the start counts as handled,
+ * so a restart repeats nothing.
  */
 
 /*
@@ -27,240 +29,32 @@
 #include <base/component.h>
 #include <base/attached_rom_dataspace.h>
 #include <base/heap.h>
-#include <base/registry.h>
-#include <os/session_policy.h>
+#include <os/reporter.h>
 #include <os/vfs.h>
-#include <root/component.h>
 
 /* smartphone includes */
 #include <store_file.h>
+#include <request_tracker.h>
 
 /* contacts includes */
-#include <contacts_session/contacts_session.h>
-
-/* local includes */
-#include <contacts_store.h>
+#include <contacts/store.h>
 
 namespace Contacts {
 
 	using namespace Genode;
 
-	struct Session_component;
-	struct Root;
 	struct Main;
 }
 
 
-struct Contacts::Session_component : Rpc_object<Session>
-{
-	struct Action : Interface
-	{
-		/**
-		 * The contacts changed: store them, tell the clients
-		 */
-		virtual void contacts_changed() = 0;
-	};
-
-	Contacts_store &_store;
-	Action         &_action;
-	bool     const  _manage;
-	bool     const  _read;      /* list the contacts, also without manage */
-
-	Signal_context_capability _sigh { };
-
-	Registry<Session_component>::Element _element;
-
-	/*
-	 * A reply travels with every byte of its type, also the bytes behind
-	 * the end of a text and between the members. These are cleared so a
-	 * client receives nothing but the answer to its question.
-	 */
-
-	template <size_t N>
-	static String<N> _padded(String<N> const &text)
-	{
-		String<N> result { Cstring(text.string()) };
-
-		char * const buf = const_cast<char *>(result.string());
-		size_t const len = strlen(buf);
-		bzero(buf + len, N - len);
-		return result;
-	}
-
-	template <typename T>
-	static T _cleared()
-	{
-		T reply { };
-		bzero((void *)&reply, sizeof(reply));
-		return reply;
-	}
-
-	static Lookup _reply(Lookup const &lookup)
-	{
-		Lookup reply = _cleared<Lookup>();
-		reply.found = lookup.found;
-		reply.id    = lookup.id;
-		reply.name  = _padded(lookup.name);
-		return reply;
-	}
-
-	static Contact _reply(Contact const &contact)
-	{
-		Contact reply = _cleared<Contact>();
-		reply.valid   = contact.valid;
-		reply.id      = contact.id;
-		reply.name    = _padded(contact.name);
-		reply.numbers = contact.numbers;
-		return reply;
-	}
-
-	static Phone _reply(Phone const &phone)
-	{
-		Phone reply = _cleared<Phone>();
-		reply.valid  = phone.valid;
-		reply.label  = _padded(phone.label);
-		reply.number = _padded(phone.number);
-		return reply;
-	}
-
-	/**
-	 * Apply 'fn' to the store on behalf of a manage client
-	 */
-	Result _change(auto const &fn)
-	{
-		if (!_manage)
-			return Result::DENIED;
-
-		unsigned const generation = _store.generation();
-		Result   const result     = fn();
-
-		if (_store.generation() != generation)
-			_action.contacts_changed();
-
-		return result;
-	}
-
-	Session_component(Registry<Session_component> &registry,
-	                  Contacts_store &store, Action &action, bool manage, bool read)
-	:
-		_store(store), _action(action), _manage(manage), _read(manage || read),
-		_element(registry, *this)
-	{ }
-
-	void notify()
-	{
-		if (_sigh.valid())
-			Signal_transmitter(_sigh).submit();
-	}
-
-
-	/********************************
-	 ** Contacts session interface **
-	 ********************************/
-
-	Lookup lookup(Number const &number) override
-	{
-		return _reply(_store.lookup(number));
-	}
-
-	void sigh(Signal_context_capability sigh) override { _sigh = sigh; }
-
-	unsigned generation() override { return _store.generation(); }
-
-	unsigned count() override { return _read ? _store.count() : 0; }
-
-	Contact contact(unsigned index) override
-	{
-		return _reply(_read ? _store.contact(index) : Contact { });
-	}
-
-	Phone number(Id id, unsigned index) override
-	{
-		return _reply(_read ? _store.number(id, index) : Phone { });
-	}
-
-	Added add(Name const &name) override
-	{
-		Id id { 0 };
-		Result const result = _change([&] {
-			Added const added = _store.add(name);
-			id = added.id;
-			return added.result; });
-
-		Added reply = _cleared<Added>();
-		reply.result = result;
-		reply.id     = id;
-		return reply;
-	}
-
-	Result rename(Id id, Name const &name) override
-	{
-		return _change([&] { return _store.rename(id, name); });
-	}
-
-	Result remove(Id id) override
-	{
-		return _change([&] { return _store.remove(id); });
-	}
-
-	Result add_number(Id id, Number_label const &label, Number const &number) override
-	{
-		return _change([&] { return _store.add_number(id, label, number); });
-	}
-
-	Result remove_number(Id id, unsigned index) override
-	{
-		return _change([&] { return _store.remove_number(id, index); });
-	}
-};
-
-
-struct Contacts::Root : Root_component<Session_component>
-{
-	private:
-
-		Attached_rom_dataspace const &_config;
-		Registry<Session_component>  &_sessions;
-		Contacts_store               &_store;
-		Session_component::Action    &_action;
-
-	protected:
-
-		Create_result _create_session(const char *args) override
-		{
-			Session_label const label = label_from_args(args);
-
-			return with_matching_policy(label, _config.node(),
-				[&] (Node const &policy) -> Create_result {
-					return _alloc_obj(_sessions, _store, _action,
-					                  policy.attribute_value("manage", false),
-					                  policy.attribute_value("read",   false)); },
-				[&] () -> Create_result {
-					warning("no policy for '", label, "', session denied");
-					return Create_error::DENIED; });
-		}
-
-	public:
-
-		Root(Entrypoint &ep, Allocator &md_alloc,
-		     Attached_rom_dataspace const &config,
-		     Registry<Session_component> &sessions, Contacts_store &store,
-		     Session_component::Action &action)
-		:
-			Root_component<Session_component>(ep, md_alloc),
-			_config(config), _sessions(sessions), _store(store), _action(action)
-		{ }
-};
-
-
-struct Contacts::Main : Session_component::Action
+struct Contacts::Main
 {
 	Env &_env;
 
-	Heap        _heap        { _env.ram(), _env.rm() };
-	Sliced_heap _sliced_heap { _env.ram(), _env.rm() };
+	Heap _heap { _env.ram(), _env.rm() };
 
-	Attached_rom_dataspace _config { _env, "config" };
+	Attached_rom_dataspace _config  { _env, "config" };
+	Attached_rom_dataspace _request { _env, "contacts_request" };
 
 	Root_directory _root_dir = _config.node().with_sub_node("vfs",
 		[&] (Node const &vfs) -> Root_directory { return { _env, _heap, vfs }; },
@@ -270,9 +64,11 @@ struct Contacts::Main : Session_component::Action
 
 	Contacts_store _store { };
 
-	Registry<Session_component> _sessions { };
+	Expanding_reporter _reporter { _env, "contacts", "contacts" };
 
-	Root _root { _env.ep(), _sliced_heap, _config, _sessions, _store, *this };
+	Telephony::Request_tracker _requests { };
+
+	Result _result = Result::OK;   /* of the last request */
 
 	static constexpr char const *STORE_PATH = "contacts/store";
 
@@ -305,25 +101,87 @@ struct Contacts::Main : Session_component::Action
 		}
 	}
 
-	/* the file is written once the changing call has been answered */
-	Signal_handler<Main> _save_handler { _env.ep(), *this, &Main::_save };
-
-	/**
-	 * Session_component::Action interface
-	 */
-	void contacts_changed() override
+	static char const *_result_name(Result r)
 	{
-		_save_handler.local_submit();
-
-		_sessions.for_each([&] (Session_component &session) {
-			session.notify(); });
+		switch (r) {
+		case Result::OK:      return "ok";
+		case Result::DENIED:  return "denied";
+		case Result::INVALID: return "invalid";
+		case Result::FULL:    return "full";
+		case Result::UNKNOWN: return "unknown";
+		}
+		return "unknown";
 	}
+
+	void _report()
+	{
+		_reporter.generate([&] (Generator &g) {
+			_store.gen_store(g);
+			g.attribute("seq",    _requests.last_seq());
+			g.attribute("result", _result_name(_result)); });
+	}
+
+	Result _apply(Node const &request)
+	{
+		using Action = String<16>;
+		Action const action = request.attribute_value("action", Action());
+		Id     const id { request.attribute_value("id", 0u) };
+
+		if (action == "add") {
+			Name   const name   = request.attribute_value("name",   Name());
+			Label  const label  = request.attribute_value("label",  Label());
+			Number const number = request.attribute_value("number", Number());
+
+			if (number.length() > 1 && !Contacts_store::valid_number(number))
+				return Result::INVALID;
+
+			Added const added = _store.add(name);
+			if (added.result != Result::OK || number.length() <= 1)
+				return added.result;
+			return _store.add_number(added.id, label, number);
+		}
+		if (action == "rename")
+			return _store.rename(id, request.attribute_value("name", Name()));
+		if (action == "remove")
+			return _store.remove(id);
+		if (action == "add_number")
+			return _store.add_number(id, request.attribute_value("label",  Label()),
+			                             request.attribute_value("number", Number()));
+		if (action == "remove_number")
+			return _store.remove_number(id, request.attribute_value("index", 0u));
+
+		warning("unknown contacts request '", action, "'");
+		return Result::INVALID;
+	}
+
+	void _handle_request()
+	{
+		_request.update();
+		Node const &request = _request.node();
+		if (!_requests.fresh(request))
+			return;
+
+		unsigned const generation = _store.generation();
+		_result = _apply(request);
+		if (_result != Result::OK)
+			warning("contacts request ", _requests.last_seq(), ": ", _result_name(_result));
+
+		if (_store.generation() != generation)
+			_save();
+		_report();
+	}
+
+	Signal_handler<Main> _request_handler {
+		_env.ep(), *this, &Main::_handle_request };
 
 	Main(Env &env) : _env(env)
 	{
 		_load();
 
-		_env.parent().announce(_env.ep().manage(_root));
+		/* what was requested before the start was handled then */
+		_requests.fresh(_request.node());
+		_request.sigh(_request_handler);
+		_report();
 
 		log("contacts_service started, ", _store.count(), " contacts");
 	}

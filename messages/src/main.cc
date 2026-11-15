@@ -4,8 +4,8 @@
  * \date   2026-11-12
  *
  * The chats come from the ROM "messages" of 'sms_store' (a chat per
- * number, with its messages), the names from a 'Contacts' session that may
- * list the contacts ('read: yes'); a tap opens one, with a text field that
+ * number, with its messages), the names from the ROM "contacts" of
+ * 'contacts_service'; a tap opens one, with a text field that
  * takes the keyboard's input. Send (or Enter) reports an "sms_request"; the
  * message appears once 'sms_store' lists it, and its state follows the
  * modem. The plus button starts a chat with a number typed in or picked
@@ -28,7 +28,7 @@
 #include <base/log.h>
 #include <libc/component.h>
 #include <os/reporter.h>
-#include <contacts_session/connection.h>
+#include <contacts/rom.h>
 
 #include <lvgl_genode.h>
 
@@ -52,7 +52,7 @@ struct Messages_app::Main : Lvgl_genode::Window::Ui
 	unsigned _seq = 0;   /* of the last sms_request */
 
 	/* the names of the numbers, and the list of the contact picker */
-	Contacts::Connection _contacts { _env };
+	Contacts::Rom _contacts { _env };
 
 	Name _name(Number const &number)
 	{

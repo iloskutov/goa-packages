@@ -40,7 +40,7 @@
  * is reported as "ui_state" ('state: app | active_app: <name>' or 'state:
  * launcher'), so telephony marks what the user sees as read. Telephony
  * reports numbers: the shell shows the contact's name of a number, looked
- * up at 'contacts_service' ('Contacts' session).
+ * up in the ROM "contacts" of 'contacts_service'.
  */
 
 /*
@@ -52,7 +52,7 @@
 #include <gui_session/connection.h>
 #include <libc/component.h>
 #include <os/reporter.h>
-#include <contacts_session/connection.h>
+#include <contacts/rom.h>
 #include <util/color.h>
 
 #include <lvgl_genode.h>
@@ -813,7 +813,7 @@ struct Faenschterli::Main : Action
 	Attached_rom_dataspace _network_rom       { _env, "network_state" };
 
 	/* the names of the numbers telephony reports */
-	Contacts::Connection _contacts { _env };
+	Contacts::Rom _contacts { _env };
 
 	Title _name(Title const &number)
 	{
@@ -1064,7 +1064,7 @@ struct Faenschterli::Main : Action
 
 			g.node("parent-provides", [&] {
 				static char const * const services[] = {
-					"ROM", "PD", "CPU", "LOG", "Timer", "Gui", "Report", "Contacts" };
+					"ROM", "PD", "CPU", "LOG", "Timer", "Gui", "Report" };
 				for (char const *service : services)
 					g.node("service", [&] { g.attribute("name", service); }); });
 

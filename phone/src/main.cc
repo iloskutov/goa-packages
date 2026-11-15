@@ -10,8 +10,8 @@
  * on the keypad (64 px, as the list of Messages). The call button reports a
  * "call_request" to dial.
  *
- * The names come from a 'Contacts' session that may list the contacts
- * ('read: yes'): the recent calls, the call screen, the picker.
+ * The names come from the ROM "contacts" of 'contacts_service': the recent
+ * calls, the call screen, the picker.
  *
  * While a call goes on (ROM "call_state" of 'modem_link'), the call
  * screen covers the tabs: the caller's name or number, the state or the
@@ -35,7 +35,7 @@
 #include <libc/component.h>
 #include <os/reporter.h>
 #include <timer_session/connection.h>
-#include <contacts_session/connection.h>
+#include <contacts/rom.h>
 
 #include <lvgl_genode.h>
 
@@ -55,7 +55,7 @@ struct Phone_app::Main : Lvgl_genode::Window::Ui
 	Genode::Attached_rom_dataspace _call_log   { _env, "call_log" };
 
 	/* the names of the numbers, and the list of the contact picker */
-	Contacts::Connection _contacts { _env };
+	Contacts::Rom _contacts { _env };
 
 	Name _name(Number const &number)
 	{

@@ -5,5 +5,5 @@ number typed in or picked from the contacts. The names of the numbers
 come from 'contacts_service'. An LVGL client of one GUI session.
 
 ROMs: 'messages' of 'sms_store', the font 'LiberationSans-Regular.ttf'.
-Reports: 'sms_request', 'messages_view' (the open chat, marked read). A
-'Contacts' session that may list the contacts ('read: yes').
+Reports: 'sms_request', 'messages_view' (the open chat, marked read). The
+ROM 'contacts' of 'contacts_service' for the names.
