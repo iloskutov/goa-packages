@@ -1,0 +1,133 @@
+runtime | ram: 48M | caps: 1600 | binary: init
++ requires
+  + gui    | label: input
+  + timer
+  + rtc
+  . the channels of the system's report server (no producer or consumer
+  . is named): what telephony reports, what the shell and the apps report
+  + report | name: call_state
+  + report | name: network_state
+  + report | name: notifications
+  + report | name: contacts
+  + report | name: call_log
+  + report | name: messages
+  + rom    | name: call_log
+  + rom    | name: messages
+  + rom    | name: call_request
+  + rom    | name: call_action
+  + rom    | name: phone_view
+  + rom    | name: sms_request
+  + rom    | name: messages_view
+  + rom    | name: ui_state
+  + rom    | name: contacts_request
+  + rom    | name: stub_control
++ content
+  + rom ld.lib.so
+  + rom init
+  + rom report_rom
+  + rom vfs.lib.so
+  + rom modem_link
+  + rom call_log
+  + rom sms_store
+  + rom notifications
+  + rom contacts_service
+  + rom modem_stub
+  + rom stub_settings
++ config
+  + parent-provides
+    + service ROM
+    + service PD
+    + service RM
+    + service CPU
+    + service LOG
+    + service Gui
+    + service Timer
+    + service Rtc
+    + service Report
+
+  + default-route
+    + any-service
+      + parent
+
+  + default | caps: 100 | ram: 1M
+
+  + start report_rom | caps: 200 | ram: 4M
+    + provides
+      + service Report
+      + service ROM
+    . the channels inside the pkg; those between the pkgs are the
+    . reports and ROMs of the parent, its system's report server
+    + config
+      + policy | label: modem_link -> modem_state   | report: modem -> state
+      + policy | label: modem_link -> data_request  | report: import -> data_request
+      + policy | label: modem_link -> sms_config    | report: sms_store -> sms_config
+      + policy | label: call_log -> modem_state     | report: modem -> state
+      + policy | label: sms_store -> modem_state    | report: modem -> state
+      + policy | label: modem -> config             | report: modem_link -> modem_config
+
+  + start contacts | caps: 200 | ram: 4M
+    . the contacts, in RAM until the next start
+    + binary contacts_service
+    + config | + vfs | + ram
+    + route
+      + service ROM    | label: contacts_request | + parent | label: contacts_request
+      + service Report | label: contacts         | + parent | label: contacts
+      + service Report                           | + child report_rom
+      + any-service | + parent
+
+  + start modem_link | caps: 200 | ram: 4M
+    + config | attach_apn: internet
+    + route
+      + service ROM    | label: modem_state   | + child report_rom
+      + service ROM    | label: data_request  | + child report_rom
+      + service ROM    | label: sms_config    | + child report_rom
+      + service ROM    | label: call_request  | + parent | label: call_request
+      + service ROM    | label: call_action   | + parent | label: call_action
+      + service Report | label: call_state    | + parent | label: call_state
+      + service Report | label: network_state | + parent | label: network_state
+      + service Report                        | + child report_rom
+      + any-service | + parent
+
+  + start call_log | caps: 200 | ram: 4M
+    + config | + vfs | + ram
+    + route
+      + service ROM    | label: modem_state  | + child report_rom
+      + service ROM    | label: phone_view   | + parent | label: phone_view
+      + service ROM    | label: call_request | + parent | label: call_request
+      + service ROM    | label: call_action  | + parent | label: call_action
+      + service ROM    | label: ui_state     | + parent | label: ui_state
+      + service Report | label: call_log     | + parent | label: call_log
+      + service Report                       | + child report_rom
+      + any-service | + parent
+
+  + start sms_store | caps: 200 | ram: 8M
+    + config | + vfs | + ram
+    + route
+      + service ROM    | label: modem_state   | + child report_rom
+      + service ROM    | label: sms_request   | + parent | label: sms_request
+      + service ROM    | label: messages_view | + parent | label: messages_view
+      + service ROM    | label: ui_state      | + parent | label: ui_state
+      + service Report | label: messages      | + parent | label: messages
+      + service Report                        | + child report_rom
+      + any-service | + parent
+
+  + start notifications | caps: 100 | ram: 2M
+    + route
+      + service ROM    | label: call_log      | + parent | label: call_log
+      + service ROM    | label: messages      | + parent | label: messages
+      + service Report | label: notifications | + parent | label: notifications
+      + service Report                        | + child report_rom
+      + any-service | + parent
+
+  + start modem | caps: 100 | ram: 2M
+    . a modem without a modem: F6 rings, F7 delivers an SMS (global keys
+    . of the GUI server to the session 'input' of the pkg, e.g. 'telephony
+    . -> input'), or the report 'stub_control' of a test
+    + binary modem_stub
+    + route
+      + service ROM    | label: config       | + child report_rom
+      + service ROM    | label: stub_control | + parent | label: stub_control
+      + service Report                       | + child report_rom
+      + service Gui    | label: input        | + parent | label: input
+      + any-service | + parent
+-

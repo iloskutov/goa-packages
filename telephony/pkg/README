@@ -1,0 +1,16 @@
+Telephony of MüesliOS, on a modem stub
+
+'modem_link', 'call_log', 'sms_store', 'notifications', 'contacts_service'
+and 'modem_stub' (no modem: F6 rings, F7 delivers an SMS) with their
+report_rom, in a nested init. Between the pkgs it talks through channels
+of the system's report server, never to the shell or an app directly: it
+reports 'call_state', 'network_state', 'notifications', 'contacts',
+'call_log', 'messages', and reads the reports of the shell and the apps
+'call_request', 'call_action', 'phone_view', 'sms_request',
+'messages_view', 'ui_state', 'contacts_request' and of a test
+'stub_control'. The shell runs without telephony, and a restart of either
+leaves the other alone.
+
+The modem stub takes its keys from the GUI session 'input' (the GUI
+server's global keys F6 and F7 to '<pkg> -> input'). The data lives in RAM
+until the next start.

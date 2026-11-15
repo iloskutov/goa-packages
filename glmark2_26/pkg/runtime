@@ -1,0 +1,65 @@
+runtime | ram: 600M | caps: 4500 | binary: init
++ requires
+  + gui
+  + timer
++ content
+  + rom ld.lib.so
+  + rom init
+  + rom glmark2_26
+  + rom glmark2_assets.tar
+  + rom libc.lib.so
+  + rom libm.lib.so
+  + rom vfs.lib.so
+  + rom stdcxx.lib.so
+  + rom zlib.lib.so
+  + rom libpng.lib.so
+  + rom jpeg.lib.so
+  + rom vfs_gpu.lib.so
+  + rom libdrm26.lib.so
+  + rom mesa26.lib.so
+  + rom egl26.lib.so
+  + rom mesa26_gpu-panfrost.lib.so
+  + rom mesa26_gpu-softpipe.lib.so
++ config
+  + parent-provides
+    + service ROM
+    + service PD
+    + service RM
+    + service CPU
+    + service LOG
+    + service Gui
+    + service Timer
+
+  + default-route
+    + any-service
+      + parent
+
+  + default | caps: 100 | ram: 1M
+
+  . glmark2 rendered by Mesa's softpipe on the CPU, its scenes in a loop
+  + start glmark2 | caps: 4000 | ram: 580M
+    + binary glmark2_26
+    + config
+      + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc
+      + arg | value: glmark2
+      + arg | value: -s
+      + arg | value: 540x800
+      + arg | value: --run-forever
+      + arg | value: -b
+      + arg | value: :duration=5
+      + arg | value: -b
+      + arg | value: build:use-vbo=true
+      + arg | value: -b
+      + arg | value: texture:texture-filter=linear
+      + arg | value: -b
+      + arg | value: shading:shading=gouraud
+      + vfs
+        + dir dev
+          + log
+          + inline rtc
+            : 2000-01-01 00:00
+        + dir data | + tar glmark2_assets.tar
+    + route
+      + service ROM | label: mesa26_gpu.lib.so | + parent | label: mesa26_gpu-softpipe.lib.so
+      + any-service | + parent
+-

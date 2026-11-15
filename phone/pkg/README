@@ -1,0 +1,11 @@
+Phone: calls through 'modem_link' (project 'telephony')
+
+A keypad with a contact picker, and the recent calls; the call screen
+while a call goes on, with Accept and Reject while it rings. The names of
+the numbers come from 'contacts_service'. An LVGL client of one GUI
+session.
+
+ROMs: 'call_state' of 'modem_link', 'call_log' of 'call_log', the font
+'LiberationSans-Regular.ttf'. Reports: 'call_request' (dial, accept,
+reject, hangup), 'phone_view' (the shown tab). The ROM 'contacts' of
+'contacts_service' for the names.

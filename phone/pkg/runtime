@@ -1,0 +1,22 @@
+runtime | ram: 64M | caps: 300 | binary: phone
++ requires
+  + gui
+  + timer
+  + rom    | label: call_state
+  + rom    | label: call_log
+  + rom    | label: contacts
+  + report | label: call_request
+  + report | label: phone_view
++ content
+  + rom ld.lib.so
+  + rom phone
+  + rom libc.lib.so
+  + rom libm.lib.so
+  + rom vfs.lib.so
+  + rom lvgl.lib.so
+  + rom LiberationSans-Regular.ttf
++ config
+  + libc    | stdout: /dev/log | stderr: /dev/log
+  + pthread | placement: all-cpus
+  + vfs     | + dir dev | + log
+-

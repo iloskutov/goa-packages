@@ -1,0 +1,9 @@
+genodelabs/src/init
+genodelabs/src/libc
+genodelabs/src/vfs
+genodelabs/src/stdcxx
+genodelabs/src/zlib
+genodelabs/src/libpng
+genodelabs/src/jpeg
+genodelabs/src/vfs_gpu
+iloskutov_pixel7/src/mesa26

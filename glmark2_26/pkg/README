@@ -1,0 +1,7 @@
+glmark2 with Mesa's softpipe
+
+The benchmark glmark2 in a window of 540x800, rendered on the CPU by the
+softpipe driver of 'mesa26' (no GPU): three scenes of 5 s each in a loop.
+It logs one line per scene with its frame rate:
+
+! [glmark2] [build] use-vbo=true: FPS: N FrameTime: T ms

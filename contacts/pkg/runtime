@@ -1,0 +1,19 @@
+runtime | ram: 64M | caps: 300 | binary: contacts_app
++ requires
+  + gui
+  + timer
+  + rom    | label: contacts
+  + report | label: contacts_request
++ content
+  + rom ld.lib.so
+  + rom contacts_app
+  + rom libc.lib.so
+  + rom libm.lib.so
+  + rom vfs.lib.so
+  + rom lvgl.lib.so
+  + rom LiberationSans-Regular.ttf
++ config
+  + libc    | stdout: /dev/log | stderr: /dev/log
+  + pthread | placement: all-cpus
+  + vfs     | + dir dev | + log
+-
