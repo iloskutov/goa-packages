@@ -95,7 +95,7 @@ class Vmm::Virtio_console : public Virtio_device<Virtio_split_queue, 2>
 		:
 			Virtio_device<Virtio_split_queue, 2>(name, addr, size, irq,
 			                                     cpu, bus, ram, list, CONSOLE),
-			_terminal(env, "console"),
+			_terminal(env, name),
 			_handler(cpu, env.ep(), *this, &Virtio_console::_read)
 		{
 			_terminal.read_avail_sigh(_handler);

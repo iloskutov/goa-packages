@@ -217,6 +217,7 @@ class Vmm::Cpu_base
 
 		unsigned _vcpu_id;
 		bool     _active { true };
+		bool     _off    { false }; /* PSCI CPU_OFF, stays off */
 
 		Vm                    &_vm;
 		Genode::Vm_connection &_vm_session;

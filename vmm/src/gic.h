@@ -160,11 +160,11 @@ class Vmm::Gic : public Vmm::Mmio_device
 					                              0x8, 8, registers(),
 					                              (Genode::uint64_t)cpu_id<<32 |
 					                              cpu_id<<8 | (last ? 1<<4 : 0) };
-					Mmio_register gicr_waker    { "GICR_WAKER", Mmio_register::RO,
+					Mmio_register gicr_waker    { "GICR_WAKER", Mmio_register::RW,
 					                              0x14, 4, registers(), 0 };
 					Mmio_register gicr_pidr2    { "GICR_PIDR2", Mmio_register::RO,
 					                              0xffe8, 4, registers(), (3<<4) };
-					Mmio_register gicr_igroupr0 { "GICR_IGROUPR0", Mmio_register::RO,
+					Mmio_register gicr_igroupr0 { "GICR_IGROUPR0", Mmio_register::RW,
 					                              0x10080, 4, registers(), 0 };
 
 					struct Gicr_isenabler0 : Irq_reg
@@ -354,6 +354,13 @@ class Vmm::Gic : public Vmm::Mmio_device
 			: Mmio_register("GICD_IIDR", Mmio_register::RO, 0x8, 4,
 			                device, 0x123) {}
 		} _iidr { registers() };
+
+		/*
+		 * GICD_TYPER2 is read by the GICv3 probe of Linux; no extended
+		 * SPI ranges, so it reads as zero
+		 */
+		Mmio_register _typer2 { "GICD_TYPER2", Mmio_register::RO, 0xc, 4,
+		                        registers(), 0 };
 
 		struct Gicd_igroupr : Irq_reg
 		{

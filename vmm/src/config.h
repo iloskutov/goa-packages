@@ -53,7 +53,8 @@ class Vmm::Config
 
 				enum { MMIO_SIZE = 0x200 };
 
-				Virtio_device(Name &name, Type type, Config &config);
+				Virtio_device(Name &name, Type type, Node const &node,
+				              Config &config);
 				~Virtio_device();
 
 				Name     const name;
@@ -61,6 +62,10 @@ class Vmm::Config
 				void   * const mmio_start;
 				size_t   const mmio_size;
 				unsigned const irq;
+
+				/* gpu: the display size, if not 0, else the GUI window's */
+				unsigned const width;
+				unsigned const height;
 
 				static Type type_from_node(Node const &node)
 				{
@@ -119,6 +124,7 @@ class Vmm::Config
 		unsigned      _cpu_count   { 0 };
 		Name          _cpu_type    {   };
 		unsigned      _gic_version { 0 };
+		bool          _rtc         { false };
 		Arguments     _bootargs    {   };
 
 		List_model<Virtio_device> _model {};
@@ -141,6 +147,7 @@ class Vmm::Config
 		size_t    ram_size()    const { return _ram_size;    }
 		unsigned  cpu_count()   const { return _cpu_count;   }
 		unsigned  gic_version() const { return _gic_version; }
+		bool      rtc()         const { return _rtc;         }
 
 		template <typename FN>
 		void for_each_virtio_device(FN const &fn) const {

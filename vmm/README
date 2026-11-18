@@ -13,7 +13,19 @@ Differences to upstream:
   and the virgl renderer will need the libc;
 - a split queue smaller than QueueNumMax is accepted (upstream reads the
   avail and used rings as Mmio objects of 512 entries and rejects a ring
-  of fewer).
+  of fewer);
+- the sessions of console, net and block devices are labeled by the
+  device's name (upstream: "console" and the default label), so that
+  several disks can be routed apart;
+- a PL031 clock at 0x9010000 (as on Qemu's virt machine), started from an
+  Rtc session with 'rtc: yes' in the config;
+- PSCI SYSTEM_OFF and SYSTEM_RESET end the VMM (exit 0 and 1), CPU_OFF
+  stops a vCPU;
+- 'width' and 'height' of a gpu device fix the guest's display size;
+- the GIC registers GICR_WAKER, GICR_IGROUPR0 (writeable) and GICD_TYPER2
+  that the GICv3 probe of Linux accesses, 64-bit memory and initrd cells in
+  the device tree, and the loaded images cleaned to the point of
+  coherency.
 
 It needs the VM service of base-hw (core). Tested with the bare-metal
 guests of repos/muesli/src/test/vm_guest, run scripts repos/muesli/run/vmm_*.

@@ -17,7 +17,8 @@ using namespace Genode;
 using namespace Vmm;
 
 
-Config::Virtio_device::Virtio_device(Name &name, Type type, Config &config)
+Config::Virtio_device::Virtio_device(Name &name, Type type, Node const &node,
+                                     Config &config)
 :
 	_config(config),
 	name(name),
@@ -28,7 +29,9 @@ Config::Virtio_device::Virtio_device(Name &name, Type type, Config &config)
 		[&] (unsigned v) { return v; },
 		[&] (Config::Irq_allocator::Error) {
 			error("failed to allocate IRQ for Virtio_device");
-			return 0u; }))
+			return 0u; })),
+	width (node.attribute_value("width",  0U)),
+	height(node.attribute_value("height", 0U))
 { }
 
 
@@ -47,6 +50,7 @@ void Vmm::Config::update(Node const &node)
 	_cpu_count   = node.attribute_value("cpu_count",   0U);
 	_cpu_type    = node.attribute_value("cpu_type",    Name("arm,cortex-a15"));
 	_gic_version = node.attribute_value("gic_version", 2U);
+	_rtc         = node.attribute_value("rtc",         false);
 	_bootargs    = node.attribute_value("bootargs",    Arguments("console=ttyAMA0"));
 
 	if (_gic_version < 2 || _gic_version > 3) {
@@ -78,7 +82,7 @@ void Vmm::Config::update(Node const &node)
 				error("Invalid type or missing name in Virtio device node");
 				throw Invalid_configuration();
 			}
-			return *new (_heap) Virtio_device(name, t, *this);
+			return *new (_heap) Virtio_device(name, t, node, *this);
 		},
 
 		/* destroy */

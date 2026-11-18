@@ -23,8 +23,10 @@ namespace Vmm {
 			PSCI_FEATURES     = 0x8400000a,
 			CPU_ON_32         = 0x84000003,
 			CPU_SUSPEND       = 0xc4000001,
-			CPU_OFF           = 0xc4000002,
+			CPU_OFF           = 0x84000002,
 			CPU_ON            = 0xc4000003,
+			SYSTEM_OFF        = 0x84000008,
+			SYSTEM_RESET      = 0x84000009,
 		};
 
 		enum {

@@ -22,6 +22,7 @@
 #include <cpu.h>
 #include <gic.h>
 #include <pl011.h>
+#include <pl031.h>
 #include <virtio_device.h>
 
 #include <base/attached_ram_dataspace.h>
@@ -63,6 +64,7 @@ class Vmm::Vm
 		List<Cpu_entry>          _cpu_list {};
 		List<Virtio_device_base> _device_list {};
 		Pl011                    _uart;
+		Pl031                    _rtc;
 
 		Constructible<Attached_rom_dataspace> _initrd_rom {};
 		Constructible<Gui::Connection>        _gui {};
@@ -104,6 +106,13 @@ class Vmm::Vm
 		addr_t kernel_addr() {
 			return _ram.guest_base() + KERNEL_OFFSET;
 		}
+
+		/*
+		 * PSCI SYSTEM_OFF and SYSTEM_RESET: the VMM exits with 0 or 1, its
+		 * parent may restart it
+		 */
+		void system_off()   { log("guest: system off");   _env.parent().exit(0); }
+		void system_reset() { log("guest: system reset"); _env.parent().exit(1); }
 };
 
 #endif /* _SRC__SERVER__VMM__VM_H_ */

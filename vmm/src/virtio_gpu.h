@@ -298,8 +298,13 @@ class Vmm::Virtio_gpu_device : public Virtio_device<Virtio_gpu_queue, 2>
 		Cpu::Signal_handler<Virtio_gpu_device> _handler;
 		Constructible<Attached_dataspace>      _fb_ds { };
 
+		Gui::Area const _size; /* configured, or 0x0 */
+
 		Gui::Rect _request_gui_window()
 		{
+			if (_size.valid())
+				return Gui::Rect { { }, _size };
+
 			return _gui.window().convert<Gui::Rect>(
 				[&] (Gui::Rect rect) { return rect; },
 				[&] (Gui::Undefined) { return Gui::Rect { { }, { 640, 480 } }; });
@@ -450,14 +455,18 @@ class Vmm::Virtio_gpu_device : public Virtio_device<Virtio_gpu_queue, 2>
 		                  Env                    &env,
 		                  Heap                   &heap,
 		                  Attached_ram_dataspace &ram_ds,
-		                  Gui::Connection        &gui)
+		                  Gui::Connection        &gui,
+		                  Gui::Area               display)
 		:
 			Virtio_device<Virtio_gpu_queue, 2>(name, addr, size,
 			                                   irq, cpu, bus, ram, list, GPU),
 			_env(env), _heap(heap), _ram_ds(ram_ds), _gui(gui),
-			_handler(cpu, env.ep(), *this, &Virtio_gpu_device::_mode_change)
+			_handler(cpu, env.ep(), *this, &Virtio_gpu_device::_mode_change),
+			_size(display)
 		{
-			_gui.info_sigh(_handler);
+			/* a configured size does not follow the GUI window */
+			if (!_size.valid())
+				_gui.info_sigh(_handler);
 		}
 
 		void buffer_notification()

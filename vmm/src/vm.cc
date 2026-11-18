@@ -12,6 +12,8 @@
  * under the terms of the GNU Affero General Public License version 3.
  */
 
+#include <cpu/cache.h>
+
 #include <fdt.h>
 #include <vm.h>
 #include <virtio_console.h>
@@ -108,7 +110,8 @@ Vm::Vm(Genode::Env &env, Heap &heap, Config &config)
 	_gic("Gic", GICD_MMIO_START, GICD_MMIO_SIZE,
 	     config.cpu_count(), config.gic_version(), _vm, _bus, env),
 	_uart("Pl011", PL011_MMIO_START, PL011_MMIO_SIZE,
-	      PL011_IRQ, boot_cpu(), _bus, env)
+	      PL011_IRQ, boot_cpu(), _bus, env),
+	_rtc("Pl031", PL031_MMIO_START, PL031_MMIO_SIZE, _bus, env, config.rtc())
 {
 	_vm.attach(_vm_ram.cap(), RAM_START, Genode::Vm_session::Attach_attr {
 		.offset     = 0,
@@ -143,7 +146,8 @@ Vm::Vm(Genode::Env &env, Heap &heap, Config &config)
 				Virtio_gpu_device(dev.name.string(), (uint64_t)dev.mmio_start,
 				                    dev.mmio_size, dev.irq, boot_cpu(),
 				                    _bus, _ram, _device_list, env,
-				                    heap, _vm_ram, *_gui);
+				                    heap, _vm_ram, *_gui,
+				                    Gui::Area(dev.width, dev.height));
 			return;
 		case Config::Virtio_device::INPUT:
 			if (!_gui.constructed()) _gui.construct(env);
@@ -160,6 +164,16 @@ Vm::Vm(Genode::Env &env, Heap &heap, Config &config)
 	_load_kernel();
 	_load_initrd();
 	_load_dtb();
+
+	/*
+	 * The guest starts with its MMU and caches off and reads the memory
+	 * directly, the VMM wrote the kernel, initrd and DTB through its cached
+	 * mapping: clean them to the point of coherency (needed on the phone,
+	 * not on Qemu)
+	 */
+	Genode::cache_clean_invalidate_data(_ram.local_base() + KERNEL_OFFSET,
+	                                    _dtb_offset() + (1 << AT_2MB.log2)
+	                                    - KERNEL_OFFSET);
 
 	Genode::log("Start virtual machine ...");
 

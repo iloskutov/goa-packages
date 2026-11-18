@@ -35,7 +35,7 @@ class Vmm::Virtio_net : public Virtio_device<Virtio_split_queue, 2>
 		enum { BUF_SIZE = Nic::Packet_allocator::DEFAULT_PACKET_SIZE * 128,
 		       NIC_HEADER_SIZE = 12 };
 
-		Nic::Connection  _nic { _env, &_tx_alloc, BUF_SIZE, BUF_SIZE };
+		Nic::Connection  _nic;
 		Nic::Mac_address _mac { _nic.mac_address() };
 
 		Cpu::Signal_handler<Virtio_net> _handler;
@@ -153,6 +153,7 @@ class Vmm::Virtio_net : public Virtio_device<Virtio_split_queue, 2>
 			Virtio_device<Virtio_split_queue, 2>(name, addr, size, irq,
 			                                     cpu, bus, ram, list, NIC),
 			_env(env),
+			_nic(_env, &_tx_alloc, BUF_SIZE, BUF_SIZE, name),
 			_handler(cpu, _env.ep(), *this, &Virtio_net::_handle)
 		{
 			enum { VIRTIO_NET_F_MAC = 1u << 5 };

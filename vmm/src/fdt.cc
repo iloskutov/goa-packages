@@ -322,6 +322,18 @@ void Vmm::Fdt_generator::_generate_tree(uint32_t &off, Config const &config,
 			});
 		});
 
+		node(Name("pl031"), [&] ()
+		{
+			property(Name("compatible"),
+			         ::Array<Name, 2U>("arm,pl031", "arm,primecell"));
+			property(Name("interrupts"),
+			         ::Array<Value, 3>(GIC_SPI, PL031_IRQ-32, IRQ_TYPE_LEVEL_HIGH));
+			property(Name("reg"), ::Array<Value, 4U>(0, PL031_MMIO_START,
+			                                         0, PL031_MMIO_SIZE));
+			property(Name("clock-names"), Name("apb_pclk"));
+			property(Name("clocks"), Value(CLK));
+		});
+
 		node(Name("pl011"), [&] ()
 		{
 			property(Name("compatible"),
@@ -337,8 +349,10 @@ void Vmm::Fdt_generator::_generate_tree(uint32_t &off, Config const &config,
 
 		node(Name("memory"), [&] ()
 		{
-			property(Name("reg"), ::Array<Value, 4U>(0, RAM_START, 0,
-			                                         (uint32_t)config.ram_size()));
+			uint64_t const size = config.ram_size();
+			property(Name("reg"), ::Array<Value, 4U>(0, RAM_START,
+			                                         (uint32_t)(size >> 32),
+			                                         (uint32_t)size));
 			property(Name("device_type"), Name("memory"));
 		});
 
@@ -350,10 +364,18 @@ void Vmm::Fdt_generator::_generate_tree(uint32_t &off, Config const &config,
 			if (!initrd_size)
 				return;
 
-			/* we're sure that the initrd start address is wide below 4GB */
-			uint32_t start = (uint32_t)((addr_t)initrd_start & 0xffffffff);
-			property(Name("linux,initrd-start"), Value(start));
-			property(Name("linux,initrd-end"),   Value(start+(uint32_t)initrd_size));
+			addr_t const s = (addr_t)initrd_start;
+			addr_t const e = s + initrd_size;
+
+			if ((s >> 32) || (e >> 32)) {
+				property(Name("linux,initrd-start"),
+				         ::Array<Value, 2U>((uint32_t)(s >> 32), (uint32_t)s));
+				property(Name("linux,initrd-end"),
+				         ::Array<Value, 2U>((uint32_t)(e >> 32), (uint32_t)e));
+			} else {
+				property(Name("linux,initrd-start"), Value((uint32_t)s));
+				property(Name("linux,initrd-end"),   Value((uint32_t)e));
+			}
 		});
 
 		config.for_each_virtio_device([&] (Config::Virtio_device const &dev) {

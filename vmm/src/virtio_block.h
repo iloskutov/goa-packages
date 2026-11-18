@@ -251,7 +251,7 @@ class Vmm::Virtio_block_device
 		: Virtio_device<Virtio_block_queue,1>(name, addr, size, irq,
 		                                      cpu, bus, ram, list, BLOCK),
 		  _heap(heap),
-		  _block(env, &_block_alloc, BLOCK_BUFFER_SIZE),
+		  _block(env, &_block_alloc, BLOCK_BUFFER_SIZE, name),
 		  _handler(cpu, env.ep(), *this, &Virtio_block_device::_block_signal) {
 			_block.sigh(_handler); }
 

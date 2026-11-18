@@ -170,6 +170,18 @@ void Cpu_base::_handle_hyper_call(Vcpu_state &state)
 			});
 			state.reg(0, Psci::SUCCESS);
 			return;
+		case Psci::CPU_OFF:
+			_off    = true;
+			_active = false;
+			return;
+		case Psci::SYSTEM_OFF:
+			_active = false;
+			_vm.system_off();
+			return;
+		case Psci::SYSTEM_RESET:
+			_active = false;
+			_vm.system_reset();
+			return;
 		default:
 			Genode::warning("unknown hypercall! ", cpu_id());
 			dump(state);
@@ -186,7 +198,7 @@ void Cpu_base::_handle_data_abort(Vcpu_state &state)
 
 void Cpu_base::_update_state(Vcpu_state &state)
 {
-	if (!_gic.pending_irq(state)) return;
+	if (_off || !_gic.pending_irq(state)) return;
 
 	_active = true;
 	_timer.update_state(state);
