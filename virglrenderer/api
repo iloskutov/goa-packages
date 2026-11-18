@@ -1,2 +1,4 @@
 include/virgl:lib/virgl/src/virglrenderer.h
 include/virgl:generated/virgl/src/virgl-version.h
+include/virgl:lib/virgl/src/virgl_hw.h
+include/virgl:lib/virgl/src/virgl_protocol.h

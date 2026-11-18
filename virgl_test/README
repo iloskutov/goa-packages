@@ -1,0 +1,8 @@
+Test of virglrenderer on Mesa, without a VM
+
+'test-virgl' hands out GLES contexts of Mesa's EGL without a surface, as the
+VMM does, reads virgl's caps, submits a command stream as a guest's
+virtio-gpu driver would (a surface on a 64x64 render target, the framebuffer
+state, a clear), reads the target back, checks the colour, and waits for a
+fence. It prints "virgl_test: PASS" or "virgl_test: FAIL". Run script:
+repos/muesli/run/virgl_test of the Genode tree (softpipe on Qemu).
