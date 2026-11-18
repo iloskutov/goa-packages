@@ -139,13 +139,25 @@ void Cpu_base::_handle_sync(Vcpu_state &state)
 
 void Cpu_base::_handle_irq(Vcpu_state &state)
 {
+	/*
+	 * The kernel names the interrupt it injected in 'last_irq'. An exit
+	 * for an interrupt of the host leaves the exception type too, but
+	 * injects nothing: seen at the next signal, it must not end the
+	 * interrupt in the list register, which the guest has not handled
+	 * yet (upstream took any such exit for the maintenance interrupt
+	 * and lost e.g. a virtio interrupt asserted meanwhile).
+	 */
 	switch (state.irqs.last_irq) {
 	case VTIMER_IRQ:
 		_timer.handle_irq();
 		break;
-	default:
+	case VT_MAINTAINANCE_IRQ:
 		_gic.handle_irq(state);
+		break;
+	default:
+		break;
 	};
+	state.irqs.last_irq = Gic::SPURIOUS;
 }
 
 
@@ -198,10 +210,19 @@ void Cpu_base::_handle_data_abort(Vcpu_state &state)
 
 void Cpu_base::_update_state(Vcpu_state &state)
 {
-	if (_off || !_gic.pending_irq(state)) return;
+	if (_off) return;
 
-	_active = true;
-	_timer.update_state(state);
+	if (_gic.pending_irq(state))
+		_active = true;
+
+	/*
+	 * Also without a pending interrupt: the guest's EOI of the timer
+	 * interrupt unmasks it, and a guest that stays busy got no timer
+	 * interrupt any more (upstream updated the timer's state only with a
+	 * pending interrupt)
+	 */
+	if (_active)
+		_timer.update_state(state);
 }
 
 unsigned Cpu_base::cpu_id() const         { return _vcpu_id;  }

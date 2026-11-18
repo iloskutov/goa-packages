@@ -61,7 +61,14 @@ void Gic::Irq::activate()
 {
 	switch (_state) {
 	case INACTIVE:       _state = ACTIVE;         return;
-	case PENDING:        _state = ACTIVE_PENDING; return;
+
+	/*
+	 * An SGI has no level: its injection consumes the pending state, so
+	 * that one sent while the guest handles it marks it pending anew
+	 * (upstream kept it pending: the new one was taken as the old one and
+	 * got lost, the sender waited forever in 'smp_call_function_many_cond')
+	 */
+	case PENDING:        _state = (_type == SGI) ? ACTIVE : ACTIVE_PENDING; return;
 	case ACTIVE_PENDING: return;
 	case ACTIVE:         return;
 	};
@@ -81,12 +88,29 @@ void Gic::Irq::deactivate()
 
 void Gic::Irq::assert()
 {
-	if (pending()) return;
-
 	Genode::Mutex::Guard guard(big_gic_lock());
 
-	_state = PENDING;
-	_pending_list.insert(*this);
+	switch (_state) {
+	case INACTIVE:
+		_state = PENDING;
+		_pending_list.insert(*this);
+		return;
+
+	/*
+	 * Asserted again while the guest handles it: it stays in the list
+	 * (activate does not take it out) until its end. Upstream set it
+	 * PENDING and inserted it a second time: the list broke, another vCPU
+	 * could take it while it was still active, and an interrupt got lost
+	 * (a virtio completion, an IPI)
+	 */
+	case ACTIVE:
+		_state = ACTIVE_PENDING;
+		return;
+
+	case PENDING:
+	case ACTIVE_PENDING:
+		return;
+	};
 }
 
 
@@ -95,6 +119,49 @@ void Gic::Irq::deassert()
 	if (_state == INACTIVE) return;
 
 	Genode::Mutex::Guard guard(big_gic_lock());
+
+	_state = INACTIVE;
+	_pending_list.remove(this);
+	if (_handler) _handler->eoi();
+}
+
+
+/*
+ * The guest ended the interrupt, decided under the lock: an 'assert' of
+ * another vCPU between a check and the deassert got lost before
+ */
+void Gic::Irq::end()
+{
+	Genode::Mutex::Guard guard(big_gic_lock());
+
+	switch (_state) {
+	case INACTIVE:
+		return;
+
+	/*
+	 * Deasserted by its device (the guest's acknowledge) and asserted anew
+	 * while the guest handled it: it stays pending for the next injection
+	 * (upstream dropped it, e.g. a virtio request completed in between)
+	 */
+	case PENDING:
+		return;
+
+	/*
+	 * Asserted again while active: an SGI stays pending, its sender waits
+	 * for it ('activate'). Any other interrupt ends here: the timer's
+	 * level is not modelled, keeping it pending repeats a timer interrupt
+	 * without end.
+	 */
+	case ACTIVE_PENDING:
+		if (_type == SGI) {
+			_state = PENDING;
+			return;
+		}
+		break;
+
+	case ACTIVE:
+		break;
+	};
 
 	_state = INACTIVE;
 	_pending_list.remove(this);
@@ -169,7 +236,7 @@ void Gic::Gicd_banked::handle_irq(Vcpu_state &state)
 	unsigned i = state.irqs.virtual_irq;
 	if (i > MAX_IRQ) return;
 
-	irq(i).deassert();
+	irq(i).end();
 
 	state.irqs.virtual_irq = SPURIOUS;
 }

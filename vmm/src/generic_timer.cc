@@ -36,10 +36,12 @@ bool Generic_timer::_pending(Vcpu_state &state)
 
 void Generic_timer::_handle_timeout(Genode::Duration)
 {
+	_in_timeout_handler = true;
 	_cpu.handle_signal([this](Vcpu_state &state) {
 		if (_enabled(state) && !_masked(state))
 			handle_irq();
 	});
+	_in_timeout_handler = false;
 }
 
 
@@ -74,7 +76,11 @@ void Generic_timer::schedule_timeout(Vcpu_state &state)
 
 void Generic_timer::update_state(Vcpu_state &state)
 {
-	if (_timeout.scheduled()) { _timeout.discard(); }
+	/*
+	 * Inside the handler, a WFI handled with the signal may have scheduled
+	 * the timeout again: it stays, it fires at the guest's deadline
+	 */
+	if (_timeout.scheduled() && !_in_timeout_handler) { _timeout.discard(); }
 	state.timer.irq = _state == State::UNMASKED ? true : false;
 }
 

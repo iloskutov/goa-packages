@@ -17,6 +17,10 @@
 #include <util/array.h>
 #include <util/endian.h>
 #include <util/register_set.h>
+#include <libc/component.h>
+
+/* of the libc, its headers clash with the Genode types of this file */
+extern "C" int getentropy(void *, Genode::size_t);
 
 using namespace Genode;
 
@@ -195,6 +199,20 @@ struct Value
 };
 
 
+/*
+ * A string value longer than the 63 characters of a name: the kernel's
+ * command line (upstream wrote it as a name and cut it)
+ */
+struct Text : Genode::String<512>
+{
+	using String<512>::String;
+
+	template <typename T>
+	void write(uint32_t off, T &buf) const {
+		buf.write(off, string(), length()); }
+};
+
+
 template <typename T, unsigned MAX>
 struct Array : Genode::Array<T, MAX>
 {
@@ -358,8 +376,26 @@ void Vmm::Fdt_generator::_generate_tree(uint32_t &off, Config const &config,
 
 		node(Name("chosen"), [&] ()
 		{
-			property(Name("bootargs"),           Name(config.bootargs()));
+			property(Name("bootargs"),           Text(config.bootargs()));
 			property(Name("stdout-path"),        Name("/pl011"));
+
+			/*
+			 * A seed of the guest's random pool, as Qemu passes it, from the
+			 * libc's random source (e.g. jitterentropy in the VMM's VFS):
+			 * without it, a guest without a hardware RNG blocks in
+			 * getrandom() at boot (dbus-daemon)
+			 */
+			uint32_t seed[8] { };
+			bool seeded = false;
+			Libc::with_libc([&] {
+				seeded = (getentropy(seed, sizeof(seed)) == 0); });
+			if (seeded)
+				property(Name("rng-seed"),
+				         ::Array<Value, 8U>(seed[0], seed[1], seed[2], seed[3],
+				                            seed[4], seed[5], seed[6], seed[7]));
+			else
+				Genode::warning("no random source (libc 'rng'), the guest "
+				                "gets no rng-seed");
 
 			if (!initrd_size)
 				return;

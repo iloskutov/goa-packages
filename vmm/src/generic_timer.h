@@ -40,6 +40,12 @@ class Vmm::Generic_timer : Gic::Irq::Irq_handler
 
 		enum class State { MASKED, UNMASKED } _state { State::UNMASKED };
 
+		/*
+		 * In '_handle_timeout': the timeout framework holds its mutex, a
+		 * 'discard' of the timeout from this thread would block forever
+		 */
+		bool _in_timeout_handler = false;
+
 		struct Ctrl : Genode::Register<32>
 		{
 			struct Enabled : Bitfield<0,1> {};

@@ -119,21 +119,31 @@ class Vmm::Virtio_net : public Virtio_device<Virtio_split_queue, 2>
 
 		enum Device_id { NIC = 0x1 };
 
-		struct Config_area : Reg
+		/*
+		 * The MAC address (6 bytes, Linux reads them one by one) and the
+		 * status, upstream declared 24 as the reset value instead of the
+		 * size and so covered only 4 bytes
+		 */
+		struct Config_area : Mmio_register
 		{
 			Nic::Mac_address &mac;
 
 			Register read(Address_range &range, Cpu &) override
 			{
-				if (range.start() > 5) return 0;
-
-				return mac.addr[range.start()];
+				Register v = 0;
+				for (unsigned i = 0; i < range.size(); i++) {
+					uint64_t const off = range.start() + i;
+					if (off < 6)
+						v |= (Register)mac.addr[off] << (8*i);
+				}
+				return v;
 			}
 
 			void write(Address_range &,  Cpu &, Register) override {}
 
 			Config_area(Virtio_net &device, Nic::Mac_address &mac)
-			: Reg(device, "ConfigArea", Mmio_register::RW, 0x100, 24),
+			: Mmio_register("ConfigArea", Mmio_register::RW, 0x100, 8,
+			                device.registers()),
 			  mac(mac)
 			{ }
 		} _config_area { *this, _mac };

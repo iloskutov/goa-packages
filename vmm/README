@@ -22,6 +22,34 @@ Differences to upstream:
 - PSCI SYSTEM_OFF and SYSTEM_RESET end the VMM (exit 0 and 1), CPU_OFF
   stops a vCPU;
 - 'width' and 'height' of a gpu device fix the guest's display size;
+- a block device answers GET_ID with its name and completes any other
+  request it does not know as UNSUPPORTED (upstream left it pending, udev
+  waited forever);
+- a block request may have up to 126 data descriptors (announced as
+  seg_max, upstream took one), a failed one completes with IO_ERROR, and a
+  read-only Block session makes a read-only disk (VIRTIO_BLK_F_RO);
+- the config space of a net device covers the whole MAC address (upstream
+  passed its size as the reset value, so 4 bytes);
+- the ID registers of newer architecture versions that Linux 6.18 reads
+  (ID_AA64ISAR2/3, MMFR3/4, PFR2, SMFR0, FPFR0) read as zero;
+- the kernel's command line may be longer than 63 characters (upstream
+  wrote it into the device tree as a name and cut it);
+- the device tree passes a seed of the guest's random pool ('rng-seed', as
+  Qemu does) from the libc's random source, configured in the VMM's VFS
+  (e.g. jitterentropy): without it, dbus-daemon blocks in getrandom();
+- interrupts of SMP guests: an SGI sent while the guest handles the
+  previous one is injected anew, an interrupt asserted while it is active
+  stays pending instead of entering the pending list twice, and its end
+  is decided under the GIC's lock (upstream lost IPIs and virtio
+  completions);
+- only the maintenance interrupt that the kernel names in 'last_irq' ends
+  the interrupt of the list register, at any kind of exit and before the
+  trapped instruction (upstream took any interrupt exit for it);
+- the virtual timer's state is updated at each run of an active vCPU, not
+  only with a pending interrupt (a busy guest got no timer interrupt
+  after its EOI), and a timeout scheduled in the timeout handler stays;
+- a vCPU with an entrypoint of its own handles its start-up exit only
+  after its construction (upstream could start a secondary CPU in EL0);
 - the GIC registers GICR_WAKER, GICR_IGROUPR0 (writeable) and GICD_TYPER2
   that the GICv3 probe of Linux accesses, 64-bit memory and initrd cells in
   the device tree, and the loaded images cleaned to the point of

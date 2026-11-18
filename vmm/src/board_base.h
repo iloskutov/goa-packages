@@ -41,6 +41,7 @@ namespace Vmm {
 		MINIMUM_RAM_SIZE  = 32 * 1024 * 1024,
 
 		VTIMER_IRQ        = 27,
+		VT_MAINTAINANCE_IRQ = 25, /* base-hw: end of the list register's interrupt */
 	};
 }
 

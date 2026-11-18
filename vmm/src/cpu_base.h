@@ -19,6 +19,7 @@
 #include <generic_timer.h>
 #include <state.h>
 
+#include <base/blockade.h>
 #include <base/env.h>
 #include <base/heap.h>
 #include <cpu/vcpu_state_virtualization.h>
@@ -83,6 +84,17 @@ class Vmm::Cpu_base
 
 		void handle_signal(auto const &handler)
 		{
+			/*
+			 * The start-up exit of a vCPU with an entrypoint of its own
+			 * arrives while the constructor still runs: handled then, the
+			 * derived class's 'setup_state' was not called and the vCPU
+			 * started in EL0 (no CPU but the first came online)
+			 */
+			if (!_constructed) {
+				_construction.block();
+				_constructed = true;
+			}
+
 			_vm_vcpu.with_state([this, handler](Genode::Vcpu_state &vmstate) {
 				Vmm::Vcpu_state &state = static_cast<Vmm::Vcpu_state &>(vmstate);
 				try {
@@ -214,6 +226,12 @@ class Vmm::Cpu_base
 				bool higher(System_register *r) {
 					return (r->_encoding > _encoding); }
 		};
+
+		/* called by the derived class at the end of its constructor */
+		void _construction_done() { _construction.wakeup(); }
+
+		Genode::Blockade _construction { };
+		bool             _constructed  { false };
 
 		unsigned _vcpu_id;
 		bool     _active { true };

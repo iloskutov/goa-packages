@@ -79,6 +79,7 @@ class Vmm::Gic : public Vmm::Mmio_device
 				void deactivate();
 				void assert();
 				void deassert();
+				void end();
 				void level(bool l);
 				void priority(Genode::uint8_t p);
 				void target(Genode::uint8_t t);

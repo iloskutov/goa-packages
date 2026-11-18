@@ -69,6 +69,9 @@ class Vmm::Virtio_block_request
 
 		struct Invalid_request : Genode::Exception {};
 
+		/* data descriptors per request, announced as 'seg_max' */
+		enum { SEG_MAX = 126 };
+
 	private:
 
 		using Index            = Virtio_block_queue::Descriptor_index;
@@ -105,14 +108,38 @@ class Vmm::Virtio_block_request
 		T * _desc_addr(Descriptor const &desc) const {
 			return (T*) _ram.to_local_range({(char *)desc.address(), desc.length()}).start; }
 
+		struct Segment { char *start; size_t size; };
+
 		Index              _request_idx;
 		Descriptor         _request    { _array.get(_request_idx)       };
 		Request           &_vbr        { *_desc_addr<Request>(_request) };
-		Index              _data_idx   { _next(_request)                };
-		Descriptor         _data       { _array.get(_data_idx)          };
-		Index              _status_idx { _next(_data)                   };
-		Descriptor         _status     { _array.get(_status_idx)        };
+		Segment            _segments[SEG_MAX] { };
+		unsigned           _count      { 0 };
+		size_t             _size       { 0 };
+		Index              _status_idx { _data_chain(_next(_request)) };
+		Descriptor         _status     { _array.get(_status_idx) };
 		size_t             _written    { 0 };
+
+		/*
+		 * Collect the data descriptors of the chain from 'idx' on, return
+		 * the index of the last descriptor, which takes the status
+		 */
+		Index _data_chain(Index idx)
+		{
+			for (;;) {
+				Descriptor desc = _array.get(idx);
+				if (!Descriptor::Flags::Next::get(desc.flags()))
+					break;
+				if (_count == SEG_MAX)
+					throw Invalid_request();
+				_segments[_count++] = { _desc_addr<char>(desc), desc.length() };
+				_size += desc.length();
+				idx = desc.next();
+			}
+			if (!_count)
+				throw Invalid_request();
+			return idx;
+		}
 
 		bool _write() const { return _vbr.type == Request::WRITE; }
 
@@ -133,24 +160,39 @@ class Vmm::Virtio_block_request
 			if (_vbr.type != Request::READ && _vbr.type != Request::WRITE) {
 				throw Invalid_request(); }
 
-			size_t sz = _data.length();
-
 			Block::Operation const op {
 				.type = _write() ? Block::Operation::Type::WRITE
 				                 : Block::Operation::Type::READ,
 				.block_number = (_vbr.sector * 512) / info.block_size,
-				.count        = (sz<info.block_size) ? 1 : (sz/info.block_size)
+				.count        = (_size<info.block_size) ? 1 : (_size/info.block_size)
 			};
 			return op;
 		}
 
-		void * address() const  { return _desc_addr<void>(_data); }
-		size_t size()    const  { return _data.length();          }
-		void   written_to_descriptor(size_t sz) { _written = sz;  }
+		size_t size() const { return _size; }
 
-		void done(Virtio_block_queue &queue)
+		/**
+		 * Call 'fn(char *, size_t)' for the parts of the segments that
+		 * hold the bytes 'offset' to 'offset + length' of the request
+		 */
+		void with_segments(size_t offset, size_t length, auto const &fn) const
 		{
-			*_desc_addr<uint8_t>(_status) = OK;
+			for (unsigned i = 0; i < _count && length; i++) {
+				Segment const &seg = _segments[i];
+				if (offset >= seg.size) { offset -= seg.size; continue; }
+				size_t const n = min(seg.size - offset, length);
+				fn(seg.start + offset, n);
+				offset  = 0;
+				length -= n;
+			}
+		}
+
+		void done(Virtio_block_queue &queue, bool success)
+		{
+			*_desc_addr<uint8_t>(_status) = success ? OK : IO_ERROR;
+
+			/* bytes written to the guest: the data of a read, the status */
+			_written = (_write() ? 0 : _size) + 1;
 			queue.ack(_request_idx, _written);
 		}
 };
@@ -166,7 +208,7 @@ class Vmm::Virtio_block_device
 
 		enum Queue_idx { REQUEST };
 
-		enum { BLOCK_BUFFER_SIZE = 1024*1024 };
+		enum { BLOCK_BUFFER_SIZE = 8*1024*1024 };
 
 		struct Job : Virtio_block_request,
 		             Block::Connection<Job>::Job
@@ -192,6 +234,64 @@ class Vmm::Virtio_block_device
 			_block.update_jobs(*this);
 		}
 
+		String<21> const _serial; /* GET_ID: the device's name */
+
+		/*
+		 * A request that is no READ or WRITE of one data buffer: GET_ID is
+		 * answered with the serial, any other is completed as UNSUPPORTED
+		 * (upstream left it pending, so that the guest waited forever,
+		 * e.g. udev for the serial)
+		 */
+		void _complete_other(Index id, Descriptor_array &array, Ram &ram)
+		{
+			using Descriptor = Virtio_block_queue::Descriptor;
+			using Flags      = Descriptor::Flags;
+
+			enum { GET_ID = 8, OK = 0, UNSUPPORTED = 2, ID_BYTES = 20 };
+
+			auto local = [&] (Descriptor const &d) {
+				return ram.to_local_range({(char *)d.address(), d.length()}); };
+
+			try {
+				Descriptor const head = array.get(id);
+				if (head.length() < 16 || !Flags::Next::get(head.flags()))
+					throw Virtio_block_request::Invalid_request();
+
+				uint32_t const type = *(uint32_t const *)local(head).start;
+
+				/* the last descriptor of the chain takes the status */
+				Index const second { head.next() };
+				Index       last   { second };
+				for (unsigned n = 0; Flags::Next::get(array.get(last).flags()); n++) {
+					if (n >= Virtio_split_queue::MAX_SIZE)
+						throw Virtio_block_request::Invalid_request();
+					last = Index(array.get(last).next());
+				}
+				if (array.get(last).length() < 1
+				 || !Flags::Write::get(array.get(last).flags()))
+					throw Virtio_block_request::Invalid_request();
+
+				uint8_t status = UNSUPPORTED;
+				size_t  written = 1;
+
+				if (type == GET_ID && Flags::Write::get(array.get(second).flags())
+				 && Flags::Next::get(array.get(second).flags())) {
+					Byte_range_ptr const data = local(array.get(second));
+					size_t const n = min(data.num_bytes, (size_t)ID_BYTES);
+					bzero(data.start, n);
+					memcpy(data.start, _serial.string(), min(n, _serial.length() - 1));
+					status   = OK;
+					written += n;
+				}
+
+				*(uint8_t *)local(array.get(last)).start = status;
+				_queue[REQUEST]->ack(id, written);
+				_buffer_notification();
+			} catch (...) {
+				error("invalid block request ignored");
+			}
+		}
+
 		void _notify(unsigned) override
 		{
 			auto lambda = [&] (Index             id,
@@ -202,7 +302,7 @@ class Vmm::Virtio_block_device
 					new (_heap) Job(_block, _block_info, id, array, ram);
 					_block.update_jobs(*this);
 				} catch(Virtio_block_request::Invalid_request &) {
-					error("Invalid block request ignored!");
+					_complete_other(id, array, ram);
 				}
 				return 0;
 			};
@@ -216,6 +316,7 @@ class Vmm::Virtio_block_device
 		{
 			uint64_t capacity;
 
+			/* capacity (8 bytes), size_max (4), seg_max (4) */
 			Register read(Address_range& range,  Cpu&) override
 			{
 				if (range.start() == 0 && range.size() == 4)
@@ -224,6 +325,12 @@ class Vmm::Virtio_block_device
 				if (range.start() == 4 && range.size() == 4)
 					return capacity >> 32;
 
+				if (range.start() == 8 && range.size() == 4)
+					return 0;
+
+				if (range.start() == 12 && range.size() == 4)
+					return Virtio_block_request::SEG_MAX;
+
 				throw Exception("Invalid read access of configuration area ",
 				                range);
 			}
@@ -231,7 +338,7 @@ class Vmm::Virtio_block_device
 			Configuration_area(Virtio_block_device &device, uint64_t capacity)
 			:
 				Mmio_register("Configuration_area", Mmio_register::RO,
-				              0x100, 8, device.registers()),
+				              0x100, 16, device.registers()),
 				capacity(capacity) { }
 		} _config_area{ *this, _block_info.block_count *
 		                       (_block_info.block_size / 512) };
@@ -252,8 +359,19 @@ class Vmm::Virtio_block_device
 		                                      cpu, bus, ram, list, BLOCK),
 		  _heap(heap),
 		  _block(env, &_block_alloc, BLOCK_BUFFER_SIZE, name),
-		  _handler(cpu, env.ep(), *this, &Virtio_block_device::_block_signal) {
-			_block.sigh(_handler); }
+		  _handler(cpu, env.ep(), *this, &Virtio_block_device::_block_signal),
+		  _serial(name)
+		{
+			/*
+			 * RO: a read-only disk is one for the guest too (it does not
+			 * mount it read-write and write in vain)
+			 */
+			enum { VIRTIO_BLK_F_SEG_MAX = 1u << 2, VIRTIO_BLK_F_RO = 1u << 5 };
+			_dev_feature.set(VIRTIO_BLK_F_SEG_MAX
+			               | (_block_info.writeable ? 0 : VIRTIO_BLK_F_RO));
+
+			_block.sigh(_handler);
+		}
 
 
 		/*****************************************************
@@ -263,21 +381,20 @@ class Vmm::Virtio_block_device
 		void produce_write_content(Job &job, off_t offset,
 		                           char *dst, size_t length)
 		{
-			size_t sz = Genode::min(length,job.size());
-			memcpy(dst, (char const *)job.address() + offset, sz);
-			job.written_to_descriptor(sz);
+			job.with_segments(offset, length, [&] (char const *seg, size_t n) {
+				memcpy(dst, seg, n); dst += n; });
 		}
 
 		void consume_read_result(Job &job, off_t offset,
 		                         char const *src, size_t length)
 		{
-			size_t sz = Genode::min(length,job.size());
-			memcpy((char *)job.address() + offset, src, sz);
+			job.with_segments(offset, length, [&] (char *seg, size_t n) {
+				memcpy(seg, src, n); src += n; });
 		}
 
-		void completed(Job &job, bool)
+		void completed(Job &job, bool success)
 		{
-			job.done(*_queue[REQUEST]);
+			job.done(*_queue[REQUEST], success);
 			_buffer_notification();
 			destroy(_heap, &job);
 		}

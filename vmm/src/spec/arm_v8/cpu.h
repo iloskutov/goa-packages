@@ -128,6 +128,15 @@ class Vmm::Cpu : public Vmm::Cpu_base
 		Id_aa64pfr0                       _sr_id_aa64pfr0_el1;
 		System_register                   _sr_id_aa64pfr1_el1;
 		System_register                   _sr_id_aa64zfr0_el1;
+
+		/* ID registers of newer architecture versions, read by Linux: zero */
+		System_register                   _sr_id_aa64pfr2_el1;
+		System_register                   _sr_id_aa64smfr0_el1;
+		System_register                   _sr_id_aa64fpfr0_el1;
+		System_register                   _sr_id_aa64isar2_el1;
+		System_register                   _sr_id_aa64isar3_el1;
+		System_register                   _sr_id_aa64mmfr3_el1;
+		System_register                   _sr_id_aa64mmfr4_el1;
 		System_register                   _sr_aidr_el1;
 		System_register                   _sr_revidr_el1;
 

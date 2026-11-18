@@ -80,10 +80,19 @@ void Cpu_base::_handle_brk(Vcpu_state &state)
 
 void Cpu_base::handle_exception(Vcpu_state &state)
 {
+	/*
+	 * The interrupt the kernel injected ('last_irq'), with any kind of exit
+	 * (the end of the list register's interrupt also comes with a trap of
+	 * the guest; upstream looked at interrupt exits only), and first: the
+	 * EOI happened before the trapped instruction, e.g. a WFI, whose timer
+	 * logic must see the interrupt ended
+	 */
+	_handle_irq(state);
+
 	/* check exception reason */
 	switch (state.exception_type) {
 	case Cpu::NO_EXCEPTION:                 break;
-	case Cpu::AARCH64_IRQ:  _handle_irq(state);  break;
+	case Cpu::AARCH64_IRQ:                       break;
 	case Cpu::AARCH64_SYNC: _handle_sync(state); break;
 	case VCPU_EXCEPTION_STARTUP: _handle_startup(state); break;
 	default:
@@ -249,6 +258,13 @@ Cpu::Cpu(Vm              &vm,
   _sr_id_aa64pfr0_el1 (0x0, _reg_tree),
   _sr_id_aa64pfr1_el1 (3, 0, 0, 4, 1, "ID_AA64PFR1_EL1",  false, 0x0, _reg_tree),
   _sr_id_aa64zfr0_el1 (3, 0, 0, 4, 4, "ID_AA64ZFR0_EL1",  false, 0x0, _reg_tree),
+  _sr_id_aa64pfr2_el1 (3, 0, 0, 4, 2, "ID_AA64PFR2_EL1",  false, 0x0, _reg_tree),
+  _sr_id_aa64smfr0_el1(3, 0, 0, 4, 5, "ID_AA64SMFR0_EL1", false, 0x0, _reg_tree),
+  _sr_id_aa64fpfr0_el1(3, 0, 0, 4, 7, "ID_AA64FPFR0_EL1", false, 0x0, _reg_tree),
+  _sr_id_aa64isar2_el1(3, 0, 0, 6, 2, "ID_AA64ISAR2_EL1", false, 0x0, _reg_tree),
+  _sr_id_aa64isar3_el1(3, 0, 0, 6, 3, "ID_AA64ISAR3_EL1", false, 0x0, _reg_tree),
+  _sr_id_aa64mmfr3_el1(3, 0, 0, 7, 3, "ID_AA64MMFR3_EL1", false, 0x0, _reg_tree),
+  _sr_id_aa64mmfr4_el1(3, 0, 0, 7, 4, "ID_AA64MMFR4_EL1", false, 0x0, _reg_tree),
   _sr_aidr_el1        (3, 0, 1, 0, 7, "AIDR_EL1",         false, 0x0, _reg_tree),
   _sr_revidr_el1      (3, 0, 0, 0, 6, "REVIDR_EL1",       false, 0x0, _reg_tree),
   _sr_clidr_el1       (3, 0, 1, 0, 1, "CLIDR_EL1",        false, 0x0, _reg_tree),
@@ -264,4 +280,6 @@ Cpu::Cpu(Vm              &vm,
   _sr_osdlr           (2, 1, 0, 3, 4, "OSDLR_EL1",        true,  0x0, _reg_tree),
   _sr_oslar           (2, 1, 0, 0, 4, "OSLAR_EL1",        true,  0x0, _reg_tree),
   _sr_sgi1r_el1       (_reg_tree, vm)
-{ }
+{
+	_construction_done();
+}
