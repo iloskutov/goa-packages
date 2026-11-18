@@ -67,6 +67,9 @@ class Vmm::Config
 				unsigned const width;
 				unsigned const height;
 
+				/* gpu: 3D commands by virglrenderer */
+				bool const virgl;
+
 				static Type type_from_node(Node const &node)
 				{
 					Config::Name const type = node.attribute_value("type", Config::Name());

@@ -17,6 +17,7 @@
 #include <fdt.h>
 #include <vm.h>
 #include <virtio_console.h>
+#include <virtio_gpu_virgl.h>
 #include <virtio_net.h>
 #include <virtio_block.h>
 #include <virtio_gpu.h>
@@ -142,6 +143,14 @@ Vm::Vm(Genode::Env &env, Heap &heap, Config &config)
 			return;
 		case Config::Virtio_device::GPU:
 			if (!_gui.constructed()) _gui.construct(env);
+			if (dev.virgl) {
+				new (_heap)
+					Virtio_gpu_virgl_device(dev.name.string(), (uint64_t)dev.mmio_start,
+					                        dev.mmio_size, dev.irq, boot_cpu(),
+					                        _bus, _ram, _device_list, env, heap,
+					                        *_gui, Gui::Area(dev.width, dev.height));
+				return;
+			}
 			new (_heap)
 				Virtio_gpu_device(dev.name.string(), (uint64_t)dev.mmio_start,
 				                    dev.mmio_size, dev.irq, boot_cpu(),

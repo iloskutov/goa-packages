@@ -31,7 +31,8 @@ Config::Virtio_device::Virtio_device(Name &name, Type type, Node const &node,
 			error("failed to allocate IRQ for Virtio_device");
 			return 0u; })),
 	width (node.attribute_value("width",  0U)),
-	height(node.attribute_value("height", 0U))
+	height(node.attribute_value("height", 0U)),
+	virgl (node.attribute_value("virgl",  false))
 { }
 
 

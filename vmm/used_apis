@@ -11,3 +11,5 @@ genodelabs/api/nic_session
 genodelabs/api/rtc_session
 genodelabs/api/terminal_session
 genodelabs/api/timer_session
+_/api/mesa26
+_/api/virglrenderer

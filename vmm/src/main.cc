@@ -47,4 +47,12 @@ struct Main
 };
 
 
-void Libc::Component::construct(Libc::Env &env) { static Main m(env); }
+/* the Genode environment of libdrm26's GPU back end (virgl), exported */
+Genode::Env *genode_env;
+
+
+void Libc::Component::construct(Libc::Env &env)
+{
+	genode_env = &env;
+	static Main m(env);
+}

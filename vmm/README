@@ -55,5 +55,19 @@ Differences to upstream:
   the device tree, and the loaded images cleaned to the point of
   coherency.
 
+A gpu device with 'virgl: yes' renders the 3D commands of virtio-gpu
+(VIRTIO_GPU_F_VIRGL, capsets VIRGL and VIRGL2) with virglrenderer on Mesa's
+EGL (projects 'virglrenderer' and 'mesa26'), on a render thread. Its GUI
+buffer holds two frames: at RESOURCE_FLUSH, the GPU blits the scanout into
+the hidden one, a FLIPPED window of Mesa's EGL platform, and the view is
+panned to it once the frame is complete. Without that window, the scanout
+is read back into the buffer. A flush that a newer flush of the same
+resource waits behind is skipped. Without 'width' and 'height', the
+display has the size of the GUI window as the window manager lays it out
+(1280x800 if it does not within 2 seconds). libdrm26 finds the VMM's
+Genode environment as the exported 'genode_env'. Route the ROM
+'mesa26_gpu.lib.so' to the GPU back end ('mesa26_gpu-softpipe.lib.so' on
+Qemu). No blob resources, no context_init (virtio_gpu_virgl.h).
+
 It needs the VM service of base-hw (core). Tested with the bare-metal
 guests of repos/muesli/src/test/vm_guest, run scripts repos/muesli/run/vmm_*.

@@ -9,8 +9,9 @@ INC := -I. -Ispec/arm_v8
 
 all: vmm
 
+# the VMM exports 'genode_env' for the back end of libdrm26
 vmm: $(OBJ)
-	$(CXX) $(CXXFLAGS) $^ -o $@
+	$(CXX) $(CXXFLAGS) $^ -Wl,--export-dynamic -o $@
 
 %.o: %.cc
 	$(CXX) $(INC) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
