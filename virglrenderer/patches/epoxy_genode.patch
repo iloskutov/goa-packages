@@ -1,0 +1,39 @@
+diff -ru epoxy-a/src/dispatch_common.c epoxy-b/src/dispatch_common.c
+--- a/src/dispatch_common.c	2022-02-17 13:56:12.000000000 +0100
++++ b/src/dispatch_common.c	2026-11-18 20:50:07.015501241 +0100
+@@ -289,9 +289,23 @@
+     library_initialized = true;
+ }
+ 
++#ifdef EPOXY_GENODE
++/*
++ * Genode: the program links Mesa's EGL, which hands out every EGL and GL
++ * function by eglGetProcAddress (EGL_KHR_get_all_proc_addresses), no library
++ * is opened
++ */
++void *epoxy_genode_get_proc_address(const char *name);
++#endif
++
+ static bool
+ get_dlopen_handle(void **handle, const char *lib_name, bool exit_on_fail, bool load)
+ {
++#ifdef EPOXY_GENODE
++    (void)lib_name; (void)exit_on_fail; (void)load;
++    *handle = (void *)1;
++    return true;
++#endif
+     if (*handle)
+         return true;
+ 
+@@ -331,7 +345,10 @@
+     void *result;
+     const char *error = "";
+ 
+-#ifdef _WIN32
++#if defined(EPOXY_GENODE)
++    (void)handle;
++    result = epoxy_genode_get_proc_address(name);
++#elif defined(_WIN32)
+     result = GetProcAddress(*handle, name);
+ #else
+     result = dlsym(*handle, name);

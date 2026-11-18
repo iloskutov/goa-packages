@@ -1,0 +1,7 @@
+epoxy include/epoxy/gl_generated.h
+epoxy include/epoxy/egl_generated.h
+epoxy src/gl_generated_dispatch.c
+epoxy src/egl_generated_dispatch.c
+virgl src/gallium/u_format_table.c
+virgl src/gallium/u_format_gen.h
+virgl src/virgl-version.h

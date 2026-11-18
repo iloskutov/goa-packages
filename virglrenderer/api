@@ -1,0 +1,2 @@
+include/virgl:lib/virgl/src/virglrenderer.h
+include/virgl:generated/virgl/src/virgl-version.h

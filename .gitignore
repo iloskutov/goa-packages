@@ -2,3 +2,4 @@ var/
 mesa26/src/
 glmark2_26/src/
 lvgl/src/
+virglrenderer/src/

@@ -1,0 +1,3 @@
+virglrenderer and libepoxy are under the MIT license, see the files COPYING
+of their sources (src/lib/virgl, src/lib/epoxy). The build files and the glue
+in files/ are under the MIT license (SPDX headers).

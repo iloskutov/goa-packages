@@ -1,0 +1,20 @@
+virglrenderer 1.3.0 with libepoxy 1.5.10
+
+The host side of virgl, the 3D commands of virtio-gpu: virglrenderer turns a
+guest's gallium command stream into GL calls on the host. One library,
+'virglrenderer.lib.so', with libepoxy inside it; its API is
+'include/virgl/virglrenderer.h'.
+
+Built for the vrend renderer only: the program hands out the GL contexts by
+virglrenderer's callbacks (create_gl_context, make_current), as Qemu's SDL and
+GTK displays do. No EGL, GBM, or GLX window system of virglrenderer, no DRM
+native contexts, no venus, no render server.
+
+libepoxy opens no library on Genode (patch epoxy_genode): it takes every EGL
+and GL function from eglGetProcAddress of Mesa's EGL, 'egl26.lib.so' of the
+project 'mesa26', which the program routes to its GPU back end as usual.
+
+Both generate part of their sources with Python, so the import runs meson on
+the host, 'files/generate.sh' (host packages: meson, ninja, python, libepoxy).
+The source list of 'files/Makefile' is the one of virglrenderer's meson build
+without the window systems.

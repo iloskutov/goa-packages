@@ -1,0 +1,38 @@
+diff -ru virgl-a/src/mesa/util/detect_os.h virgl-b/src/mesa/util/detect_os.h
+--- a/src/mesa/util/detect_os.h	2026-02-10 14:43:59.000000000 +0100
++++ b/src/mesa/util/detect_os.h	2026-11-18 20:53:06.915208646 +0100
+@@ -28,7 +28,10 @@
+ #define DETECT_OS_ANDROID 1
+ #endif
+ 
+-#if defined(__FreeBSD__) || defined(__FreeBSD_kernel__)
++/* Genode's libc defines __FreeBSD__, the OS is none of the BSDs */
++#if defined(__GENODE__)
++#define DETECT_OS_UNIX 1
++#elif defined(__FreeBSD__) || defined(__FreeBSD_kernel__)
+ #define DETECT_OS_FREEBSD 1
+ #define DETECT_OS_BSD 1
+ #define DETECT_OS_UNIX 1
+diff -ru virgl-a/src/mesa/util/os_misc.c virgl-b/src/mesa/util/os_misc.c
+--- a/src/mesa/util/os_misc.c	2026-02-10 14:43:59.000000000 +0100
++++ b/src/mesa/util/os_misc.c	2026-11-18 20:53:50.049106090 +0100
+@@ -59,6 +59,8 @@
+ #  include <cutils/properties.h>
+ #elif DETECT_OS_LINUX || DETECT_OS_CYGWIN || DETECT_OS_SOLARIS || DETECT_OS_HURD
+ #  include <unistd.h>
++#elif defined(__GENODE__)
++#  include <unistd.h>
+ #elif DETECT_OS_OPENBSD || DETECT_OS_FREEBSD
+ #  include <sys/resource.h>
+ #  include <sys/sysctl.h>
+@@ -267,6 +269,10 @@
+    ret = GlobalMemoryStatusEx(&status);
+    *size = status.ullTotalPhys;
+    return (ret == TRUE);
++#elif defined(__GENODE__)
++   /* not known to a component */
++   (void)size;
++   return false;
+ #else
+ #error unexpected platform in os_sysinfo.c
+    return false;
