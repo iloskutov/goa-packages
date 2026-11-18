@@ -69,5 +69,9 @@ Genode environment as the exported 'genode_env'. Route the ROM
 'mesa26_gpu.lib.so' to the GPU back end ('mesa26_gpu-softpipe.lib.so' on
 Qemu). No blob resources, no context_init (virtio_gpu_virgl.h).
 
+A device of 'type: sound' is virtio-snd with one output stream (S16, 44.1
+or 48 kHz, mono or stereo), played into the Play sessions "left" and
+"right" (record_play_mixer) at the pace of the tx buffers (virtio_sound.h).
+
 It needs the VM service of base-hw (core). Tested with the bare-metal
 guests of repos/muesli/src/test/vm_guest, run scripts repos/muesli/run/vmm_*.

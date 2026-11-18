@@ -8,6 +8,7 @@ genodelabs/api/framebuffer_session
 genodelabs/api/gui_session
 genodelabs/api/input_session
 genodelabs/api/nic_session
+genodelabs/api/play_session
 genodelabs/api/rtc_session
 genodelabs/api/terminal_session
 genodelabs/api/timer_session

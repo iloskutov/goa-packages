@@ -18,6 +18,7 @@
 #include <vm.h>
 #include <virtio_console.h>
 #include <virtio_gpu_virgl.h>
+#include <virtio_sound.h>
 #include <virtio_net.h>
 #include <virtio_block.h>
 #include <virtio_gpu.h>
@@ -157,6 +158,12 @@ Vm::Vm(Genode::Env &env, Heap &heap, Config &config)
 				                    _bus, _ram, _device_list, env,
 				                    heap, _vm_ram, *_gui,
 				                    Gui::Area(dev.width, dev.height));
+			return;
+		case Config::Virtio_device::SOUND:
+			new (_heap)
+				Virtio_sound(dev.name.string(), (uint64_t)dev.mmio_start,
+				             dev.mmio_size, dev.irq, boot_cpu(), _bus, _ram,
+				             _device_list, env, heap);
 			return;
 		case Config::Virtio_device::INPUT:
 			if (!_gui.constructed()) _gui.construct(env);

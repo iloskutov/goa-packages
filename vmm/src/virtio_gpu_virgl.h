@@ -28,57 +28,12 @@
 #include <gui_session/connection.h>
 #include <util/fifo.h>
 
-#include <virtio_device.h>
+#include <virtio_chain_queue.h>
 
 namespace Vmm {
-	class Virtio_gpu_virgl_queue;
+	using Virtio_gpu_virgl_queue = Virtio_chain_queue;
 	class Virtio_gpu_virgl_device;
 }
-
-
-class Vmm::Virtio_gpu_virgl_queue : public Virtio_split_queue
-{
-	private:
-
-		Ring_index _used_idx {};
-
-	public:
-
-		using Virtio_split_queue::Virtio_split_queue;
-		using Index = Descriptor_index;
-
-		/* call 'fn(head)' for each new chain of the avail ring */
-		void for_each_new(auto const &fn)
-		{
-			memory_barrier();
-			for (Ring_index avail = _avail.current(); _cur_idx != avail; _cur_idx.inc())
-				fn(_avail.get(_cur_idx));
-		}
-
-		/* walk a chain: 'fn(local range, device-writable)' */
-		void for_each_buffer(Index head, auto const &fn)
-		{
-			Index idx = head;
-			for (unsigned n = 0; n < MAX_SIZE; n++) {
-				Descriptor d = _descriptors.get(idx);
-				fn(_ram.to_local_range({(char *)d.address(), d.length()}),
-				   Descriptor::Flags::Write::get(d.flags()) != 0);
-				if (!Descriptor::Flags::Next::get(d.flags()))
-					return;
-				idx = Index(d.next());
-			}
-		}
-
-		void complete(Index head, size_t written)
-		{
-			_used.add(_used_idx, head, written);
-			_used_idx.inc();
-			_used.write<Used_queue::Idx>(_used_idx.idx());
-			memory_barrier();
-		}
-
-		bool inject_irq() { return _avail.inject_irq(); }
-};
 
 
 class Vmm::Virtio_gpu_virgl_device : public Virtio_device<Virtio_gpu_virgl_queue, 2>
