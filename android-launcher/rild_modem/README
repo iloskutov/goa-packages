@@ -1,7 +1,8 @@
 Genode's modem interface served by the phone's rild
 
 The component 'rild_modem' offers the modem the way the PinePhone's modem
-driver does, as a 'config' ROM and a state report 'modem' (label "state"),
+driver does, as a config ROM (here 'modem_config') and a state report
+'modem' (label "state"),
 so that a front end like phone_manager of Genode's 'gems' repository can
 use it unchanged. Behind it is the phone's own rild, which runs under
 'android_loader' and serves Android's radio interfaces (AIDL, version 1)
@@ -13,7 +14,9 @@ is covered: no packet passes through this component.
 Config
 ~~~~~~
 
-The 'config' ROM is written by the front end:
+The ROM 'modem_config' is written by the front end (its content is that of
+the PinePhone driver's 'config'; the component's own 'config' is that of
+its libc):
 
 ! config | power: on | pin: 1234
 ! + network | attach_apn: internet

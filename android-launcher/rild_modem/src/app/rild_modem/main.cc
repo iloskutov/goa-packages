@@ -533,7 +533,12 @@ struct Rild_modem::Main : Radio, Android_prop::Change_source,
 
 	Timer::Connection _timer { _env };
 
-	Attached_rom_dataspace _config_rom { _env, "config" };
+	/*
+	 * The modem's config of the front end, apart from the component's
+	 * own config (libc): a released libc faults on a config without
+	 * <libc> node (fixed in the Genode tree of the Pixel, 965975aeb0)
+	 */
+	Attached_rom_dataspace _config_rom { _env, "modem_config" };
 
 	/* optional static settings (a denied session is no error) */
 	Rom_conn                          _settings_rom  { _env };
