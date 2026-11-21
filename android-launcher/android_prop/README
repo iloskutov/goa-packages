@@ -2,9 +2,14 @@ Android system properties
 
 The server 'android_prop' holds one set of Android system properties for all
 programs that 'android_loader' runs and serves it as Android_property session.
-At start it takes the defaults from a getprop listing (the file of the
-'defaults' node), then the 'property' nodes of its config, then the persist
-file (of the 'persist' node), to which it writes the 'persist.*' properties.
+At start it takes the defaults from the files of the 'defaults' nodes, in
+order, a later value replacing an earlier one, then the 'property' nodes of
+its config, then the persist file (of the 'persist' node), to which it
+writes the 'persist.*' properties. A defaults file has the 'format' getprop
+(a getprop listing, the default), build_prop ('name=value' lines as in
+build.prop) or bootconfig (the boot loader's 'androidboot.<x>' options as
+'ro.boot.<x>', and as ro.hardware, ro.serialno, ... as Android's init sets
+them).
 A 'policy' per client lists the properties it may set ('allow' nodes with
 'name' or 'prefix'); 'ro.*' properties can be set once only. The clients of
 one policy together can create at most 256 properties, the server keeps at
@@ -13,6 +18,8 @@ change in order, the way Android's init watches properties:
 
 ! config | permissive: no
 ! + defaults | file: /etc/getprop.txt
+! + defaults | file: /system/build.prop | format: build_prop
+! + defaults | file: /device/bootconfig | format: bootconfig
 ! + property | name: ro.boot.slot_suffix | value: _a
 ! + persist  | file: /data/property/persistent
 ! + policy | label_prefix: cbd

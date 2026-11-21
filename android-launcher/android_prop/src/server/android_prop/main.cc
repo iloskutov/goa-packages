@@ -6,7 +6,7 @@
  *
  * Config: README.
  *
- * Startup: defaults, then the 'property' nodes, then the persist file. The table is a
+ * Startup: the defaults files, then the 'property' nodes, then the persist file. The table is a
  * RAM dataspace attached read-only into a managed region map; clients get
  * that region map's dataspace, so core enforces read-only mappings. On a
  * config error the service is announced but denies every session.
@@ -343,17 +343,36 @@ struct Android_prop_server::Main : Store, Noncopyable
 		return true;
 	}
 
+	/*
+	 * The 'defaults' nodes in order, a later value replacing an earlier one,
+	 * each file of the 'format' getprop (default), build_prop or bootconfig
+	 */
 	bool load_defaults(Node const &cfg)
 	{
 		bool ok = true;
-		cfg.with_optional_sub_node("defaults", [&] (Node const &n) {
-			Path const path = n.attribute_value("file", Path());
+		cfg.for_each_sub_node("defaults", [&] (Node const &n) {
+			using Format = String<16>;
+			Path   const path   = n.attribute_value("file", Path());
+			Format const format = n.attribute_value("format", Format("getprop"));
+
+			if (format != "getprop" && format != "build_prop" && format != "bootconfig") {
+				error("android_prop: unknown defaults format '", format, "'");
+				ok = false;
+				return;
+			}
+
 			unsigned dropped = 0, loaded = 0;
 			bool const found = with_file(path.string(), [&] (char const *text, size_t len) {
-				loaded = Android_prop::parse_getprop(text, len, [&] (char const *name, char const *value) {
+				auto load = [&] (char const *name, char const *value) {
 					if (table.load(name, value) == Android_prop::Set_result::OK) return true;
 					dropped++;
-					return false; });
+					return false; };
+				if (format == "build_prop")
+					loaded = Android_prop::parse_build_prop(text, len, load);
+				else if (format == "bootconfig")
+					loaded = Android_prop::parse_bootconfig(text, len, load);
+				else
+					loaded = Android_prop::parse_getprop(text, len, load);
 			});
 			if (!found) {
 				error("android_prop: cannot read defaults file '", path, "'");
