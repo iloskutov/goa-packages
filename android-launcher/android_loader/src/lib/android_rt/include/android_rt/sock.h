@@ -9,6 +9,13 @@
  * an empty list, and /proc/sys/net/ipv6/conf/<if>/disable_ipv6. No socket
  * carries data; every other socket() is refused as before.
  *
+ * AF_UNIX stream sockets are served without peers: Android's processes
+ * that talk to the daemons through them (e.g. the UMI clients of
+ * shared_modem_platform, the Perfetto service) do not exist here. bind,
+ * listen, setsockopt and shutdown succeed, accept blocks until the socket
+ * is closed (EAGAIN when non-blocking), connect fails with ENOENT. No file
+ * is created for the bound path.
+ *
  * The descriptors live in their own range above the device descriptors
  * (dev.h), so the 60 control sockets rild opens take no slot there.
  */
@@ -45,6 +52,26 @@ namespace Android_rt {
 	 * \return fd, -1 with errno set, or -2 if 'path' is none of them
 	 */
 	int sock_open(char const *path, int linux_flags);
+
+	/**
+	 * bind, listen, accept, connect, setsockopt, shutdown of an AF_UNIX
+	 * stream socket
+	 *
+	 * \return as the call, or -2 if 'fd' is no such socket (the caller
+	 *         refuses the call)
+	 */
+	int sock_bind(int fd, void const *addr, unsigned addrlen);
+	int sock_listen(int fd);
+	int sock_accept(int fd, int flags);
+	int sock_connect(int fd, void const *addr, unsigned addrlen);
+	int sock_setsockopt(int fd);
+	int sock_shutdown(int fd);
+
+	/**
+	 * fcntl F_GETFL / F_SETFL: O_NONBLOCK of a socket
+	 */
+	int sock_flags(int fd);
+	int sock_set_flags(int fd, int flags);
 
 	int      sock_ioctl(int fd, unsigned long cmd, void *arg);
 	ssize_t  sock_send(int fd, void const *buf, size_t n);

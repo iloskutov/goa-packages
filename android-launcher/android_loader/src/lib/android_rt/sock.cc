@@ -26,12 +26,20 @@ namespace {
 
 	struct Sock_fd
 	{
-		enum Kind { FREE, CTL, CTL6, NETLINK, PROC_DISABLE_IPV6 };
+		enum Kind { FREE, CTL, CTL6, NETLINK, PROC_DISABLE_IPV6,
+		            UNIX_STREAM };
 
-		Kind           kind    = FREE;
-		Netif::Netlink netlink { };   /* NETLINK */
-		unsigned       index   = 0;   /* PROC_DISABLE_IPV6: interface */
+		Kind           kind      = FREE;
+		Netif::Netlink netlink   { };      /* NETLINK */
+		unsigned       index     = 0;      /* PROC_DISABLE_IPV6: interface */
+		bool           nonblock  = false;  /* UNIX_STREAM */
+		bool           listening = false;  /* UNIX_STREAM */
 	};
+
+	enum { SOCK_STREAM_ = 1, O_NONBLOCK_ = 04000, E_BADF = 9 };
+
+	/* Linux struct sockaddr_un: family, then the path (maybe without null) */
+	struct Sockaddr_un { uint16_t family; char path[108]; };
 
 	Genode::Mutex mutex;
 	Sock_fd       fds[SOCK_FD_COUNT];
@@ -84,10 +92,123 @@ int Android_rt::sock_socket(int domain, int type, int protocol)
 	else if (domain == AF_INET6_   && kind_of_type == SOCK_DGRAM_) kind = Sock_fd::CTL6;
 	else if (domain == AF_NETLINK_ && kind_of_type == SOCK_RAW_
 	      && protocol == NETLINK_ROUTE_)                           kind = Sock_fd::NETLINK;
+	else if (domain == AF_UNIX_    && kind_of_type == SOCK_STREAM_) kind = Sock_fd::UNIX_STREAM;
 	else return -2;
 
 	Genode::Mutex::Guard guard(mutex);
-	return alloc_locked(kind);
+	int const fd = alloc_locked(kind);
+	if (fd >= 0) fds[fd - SOCK_FD_BASE].nonblock = type & O_NONBLOCK_;
+	return fd;
+}
+
+
+/*
+ * AF_UNIX stream sockets without peers (sock.h)
+ */
+
+static void unix_path(void const *addr, unsigned addrlen, char (&out)[109])
+{
+	out[0] = 0;
+	if (!addr || addrlen <= 2) return;
+	Sockaddr_un const &a = *(Sockaddr_un const *)addr;
+	unsigned const n = addrlen - 2 < sizeof(a.path) ? addrlen - 2 : sizeof(a.path);
+	unsigned i = 0;
+	for (; i < n && a.path[i]; i++) out[i] = a.path[i];
+	out[i] = 0;
+}
+
+
+int Android_rt::sock_bind(int fd, void const *addr, unsigned addrlen)
+{
+	{
+		Genode::Mutex::Guard guard(mutex);
+		Sock_fd *s = lookup(fd);
+		if (!s || s->kind != Sock_fd::UNIX_STREAM) return -2;
+	}
+	char path[109];
+	unix_path(addr, addrlen, path);
+	Genode::log("android_rt: AF_UNIX socket '", Genode::Cstring(path),
+	            "' served without clients");
+	return 0;
+}
+
+
+int Android_rt::sock_listen(int fd)
+{
+	Genode::Mutex::Guard guard(mutex);
+	Sock_fd *s = lookup(fd);
+	if (!s || s->kind != Sock_fd::UNIX_STREAM) return -2;
+	s->listening = true;
+	return 0;
+}
+
+
+int Android_rt::sock_accept(int fd, int)
+{
+	for (;;) {
+		unsigned const gen = io_generation();
+		{
+			Genode::Mutex::Guard guard(mutex);
+			Sock_fd *s = lookup(fd);
+			if (!s) {
+				/* closed while waiting */
+				if (is_sock_fd(fd)) { set_errno(E_BADF); return -1; }
+				return -2;
+			}
+			if (s->kind != Sock_fd::UNIX_STREAM) return -2;
+			if (!s->listening) { set_errno(Netif::E_INVAL);  return -1; }
+			if (s->nonblock)   { set_errno(Netif::E_AGAIN);  return -1; }
+		}
+		io_wait(gen, -1);          /* no client ever connects: until close */
+	}
+}
+
+
+int Android_rt::sock_connect(int fd, void const *, unsigned)
+{
+	Genode::Mutex::Guard guard(mutex);
+	Sock_fd *s = lookup(fd);
+	if (!s || s->kind != Sock_fd::UNIX_STREAM) return -2;
+	set_errno(Netif::E_NOENT);     /* no server socket exists */
+	return -1;
+}
+
+
+int Android_rt::sock_setsockopt(int fd)
+{
+	Genode::Mutex::Guard guard(mutex);
+	Sock_fd *s = lookup(fd);
+	if (!s || s->kind != Sock_fd::UNIX_STREAM) return -2;
+	return 0;
+}
+
+
+/* as Linux' unix_shutdown: without a peer only the socket's own state */
+int Android_rt::sock_shutdown(int fd)
+{
+	Genode::Mutex::Guard guard(mutex);
+	Sock_fd *s = lookup(fd);
+	if (!s || s->kind != Sock_fd::UNIX_STREAM) return -2;
+	return 0;
+}
+
+
+int Android_rt::sock_flags(int fd)
+{
+	Genode::Mutex::Guard guard(mutex);
+	Sock_fd *s = lookup(fd);
+	if (!s) { set_errno(E_BADF); return -1; }
+	return 2 | (s->nonblock ? O_NONBLOCK_ : 0);       /* O_RDWR */
+}
+
+
+int Android_rt::sock_set_flags(int fd, int flags)
+{
+	Genode::Mutex::Guard guard(mutex);
+	Sock_fd *s = lookup(fd);
+	if (!s) { set_errno(E_BADF); return -1; }
+	s->nonblock = flags & O_NONBLOCK_;
+	return 0;
 }
 
 
@@ -223,10 +344,13 @@ ssize_t Android_rt::sock_write(int fd, void const *buf, size_t n)
 
 int Android_rt::sock_close(int fd)
 {
-	Genode::Mutex::Guard guard(mutex);
-	Sock_fd *s = lookup(fd);
-	if (!s) { set_errno(9); return -1; }
-	s->kind = Sock_fd::FREE;
+	{
+		Genode::Mutex::Guard guard(mutex);
+		Sock_fd *s = lookup(fd);
+		if (!s) { set_errno(9); return -1; }
+		s->kind = Sock_fd::FREE;
+	}
+	io_notify();                   /* an accept() on it returns */
 	return 0;
 }
 
@@ -236,5 +360,6 @@ unsigned Android_rt::sock_ready(int fd)
 	Genode::Mutex::Guard guard(mutex);
 	Sock_fd *s = lookup(fd);
 	if (!s) return 8;
+	if (s->kind == Sock_fd::UNIX_STREAM) return 0;      /* no client, no peer */
 	return (s->kind == Sock_fd::NETLINK && s->netlink.readable() ? 1u : 0u) | 2u;
 }

@@ -101,7 +101,8 @@ extern "C" {
 	 * AF_INET / AF_INET6 datagram sockets as ioctl handles and a
 	 * NETLINK_ROUTE socket for (empty) dumps. Nothing can be sent or
 	 * received on a datagram socket, and bind, connect, the socket options
-	 * and names are refused on every socket.
+	 * and names are refused on them. AF_UNIX stream sockets exist without
+	 * peers (sock.h).
 	 */
 	int art_socket(int domain, int type, int protocol)
 	{
@@ -119,6 +120,17 @@ extern "C" {
 		set_errno(13);
 		return -1;
 	}
+
+	/* AF_UNIX stream sockets without peers (sock.h), the others refused */
+	static int unix_or_denied(int fd, int r) { return r == -2 ? art_socket_op(fd) : r; }
+
+	int art_bind(int fd, void const *addr, uint32_t len)    { return unix_or_denied(fd, sock_bind(fd, addr, len)); }
+	int art_connect(int fd, void const *addr, uint32_t len) { return unix_or_denied(fd, sock_connect(fd, addr, len)); }
+	int art_listen(int fd, int)                             { return unix_or_denied(fd, sock_listen(fd)); }
+	int art_accept(int fd, void *, uint32_t *)              { return unix_or_denied(fd, sock_accept(fd, 0)); }
+	int art_accept4(int fd, void *, uint32_t *, int flags)  { return unix_or_denied(fd, sock_accept(fd, flags)); }
+	int art_setsockopt(int fd, int, int, void const *, uint32_t) { return unix_or_denied(fd, sock_setsockopt(fd)); }
+	int art_shutdown(int fd, int)                           { return unix_or_denied(fd, sock_shutdown(fd)); }
 
 	/* Linux arm64 struct msghdr, struct sockaddr_nl */
 	struct Linux_iovec  { void *base; size_t len; };
@@ -311,12 +323,13 @@ static Export const exports[] = {
 	ART(getifaddrs), ART(freeifaddrs),
 	ART(inet_pton), ART(inet_ntop), ART(inet_addr),
 	{ "socket",      (void *)art_socket },
-	{ "connect",     (void *)art_socket_op },
-	{ "bind",        (void *)art_socket_op },
-	{ "listen",      (void *)art_socket_op },
-	{ "accept",      (void *)art_socket_op },
-	{ "accept4",     (void *)art_socket_op },
-	{ "setsockopt",  (void *)art_socket_op },
+	{ "connect",     (void *)art_connect },
+	{ "bind",        (void *)art_bind },
+	{ "listen",      (void *)art_listen },
+	{ "accept",      (void *)art_accept },
+	{ "accept4",     (void *)art_accept4 },
+	{ "setsockopt",  (void *)art_setsockopt },
+	{ "shutdown",    (void *)art_shutdown },
 	{ "getsockopt",  (void *)art_socket_op },
 	{ "getsockname", (void *)art_socket_op },
 	{ "sendmsg",     (void *)art_sendmsg },

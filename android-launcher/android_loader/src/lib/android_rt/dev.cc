@@ -129,7 +129,7 @@ int Android_rt::dev_pipe(int out[2], int flags)
 
 int Android_rt::dev_flags(int fd)
 {
-	if (is_sock_fd(fd)) return 2;                /* O_RDWR, blocking */
+	if (is_sock_fd(fd)) return sock_flags(fd);
 	Genode::Mutex::Guard guard(mutex);
 	Dev_fd *d = lookup(fd);
 	if (!d) { set_errno(9); return -1; }
@@ -140,7 +140,7 @@ int Android_rt::dev_flags(int fd)
 
 int Android_rt::dev_set_flags(int fd, int flags)
 {
-	if (is_sock_fd(fd)) return 0;                /* nothing on them ever blocks */
+	if (is_sock_fd(fd)) return sock_set_flags(fd, flags);
 	Genode::Mutex::Guard guard(mutex);
 	Dev_fd *d = lookup(fd);
 	if (!d) { set_errno(9); return -1; }

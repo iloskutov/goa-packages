@@ -292,6 +292,17 @@ extern "C" {
 	struct Linux_epoll_event { uint32_t events; uint32_t pad; uint64_t data; };
 
 	int art_eventfd(unsigned initval, int flags) { return dev_eventfd(initval, flags); }
+
+	/*
+	 * inotify (Perfetto's client in shared_modem_platform): nothing ever
+	 * changes a watched file, so the descriptor is an eventfd that is never
+	 * signalled -- never readable, read() blocks or fails with EAGAIN.
+	 * IN_NONBLOCK is O_NONBLOCK.
+	 */
+	int art_inotify_init1(int flags)                     { return dev_eventfd(0, flags); }
+	int art_inotify_init()                               { return dev_eventfd(0, 0); }
+	int art_inotify_add_watch(int, char const *, uint32_t) { return 1; }
+	int art_inotify_rm_watch(int, int)                   { return 0; }
 	int art_pipe2(int fds[2], int flags)         { return dev_pipe(fds, flags); }
 	int art_pipe(int fds[2])                     { return dev_pipe(fds, 0); }
 	int art_epoll_create1(int)                   { return dev_epoll_create(); }
@@ -695,6 +706,10 @@ static Export const exports[] = {
 	{ "dup",         (void *)art_dup },
 	{ "dup2",        (void *)art_dup2 },
 	{ "eventfd",     (void *)art_eventfd },
+	{ "inotify_init1",     (void *)art_inotify_init1 },
+	{ "inotify_init",      (void *)art_inotify_init },
+	{ "inotify_add_watch", (void *)art_inotify_add_watch },
+	{ "inotify_rm_watch",  (void *)art_inotify_rm_watch },
 	{ "pipe2",       (void *)art_pipe2 },
 	{ "pipe",        (void *)art_pipe },
 	{ "epoll_create1", (void *)art_epoll_create1 },
