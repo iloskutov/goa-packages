@@ -1,0 +1,20 @@
+The modem stack of the Pixel 7 for MüesliOS
+
+The phone's own modem daemons (cbd, rild, rfsd, shared_modem_platform)
+under 'modem_orchestrator', with 'android_prop', and 'rild_modem' as the
+modem of the pkg 'telephony_modem', as in the phone demo of the Genode
+repository 'pixel' (run/modem_stack.inc).
+
+Requirements:
+
+:android_chardev: the device nodes of the modem's link, 'pixel_modem' of
+  the option 'modem' of MüesliOS
+:fs proprietary: the proprietary bundle (lf proprietary import): the
+  daemons, their libraries, the build's properties, the orchestrator's
+  rules (modem/rules)
+:fs device: the phone's data (lf phone_data import): NV, CP signature,
+  IMEIs, RF ID, command line, bootconfig
+:fs data: the daemons' /data and the persistent properties, writeable
+:fs modem_img: the firmware partition modem_a
+:report modem_state, rom modem_config: channels of the system's report
+  server, read and written by 'telephony_modem'

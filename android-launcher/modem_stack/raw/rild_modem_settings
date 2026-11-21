@@ -1,0 +1,3 @@
+settings
++ rild | liveness_property: init.svc.ril-daemon
+-

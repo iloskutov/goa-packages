@@ -1,0 +1,305 @@
+runtime | ram: 1152M | caps: 5000 | binary: init
++ requires
+  + android_chardev
+  + fs | name: proprietary
+  + fs | name: device
+  + fs | name: data | writeable: yes
+  + fs | name: modem_img
+  + report | name: modem_state
+  + report | name: state
+  + rom    | name: modem_config
+  + rtc
+  + rm
+  + timer
++ content
+  + rom ld.lib.so
+  + rom init
+  + rom sandbox.lib.so
+  + rom vfs
+  + rom vfs.lib.so
+  + rom vfs_import.lib.so
+  + rom vfs_jitterentropy.lib.so
+  + rom fs_rom
+  + rom libc.lib.so
+  + rom libm.lib.so
+  + rom posix.lib.so
+  + rom stdcxx.lib.so
+  + rom android_prop
+  + rom android_prop.lib.so
+  + rom android_binder.lib.so
+  + rom android_loader
+  + rom android_profile_cbd.lib.so
+  + rom modem_orchestrator
+  + rom rild_modem
+  + rom rild_modem_settings
++ config
+  + parent-provides
+    + service ROM
+    + service PD
+    + service RM
+    + service CPU
+    + service LOG
+    + service Timer
+    + service Rtc
+    + service Report
+    + service File_system
+    + service Android_chardev
+
+  + default-route
+    + any-service
+      + parent
+
+  . the state report with the children's RAM and caps, for
+  . 'lf components' (/report/<name>/state)
+  + report | child_ram: yes | child_caps: yes | delay_ms: 2000
+
+  + default | caps: 100 | ram: 1M
+
+  . The phone's own modem daemons under modem_orchestrator, as in the phone
+  . demo (repos/pixel/run/modem_stack.inc), with the files of MüesliOS'
+  . storage: the daemons and the orchestrator's rules from the proprietary
+  . bundle ('proprietary', lf proprietary import), the phone's NV, CP
+  . signature, IMEIs and bootconfig ('device', lf phone_data import), the
+  . daemons' /data and the persistent properties ('data'), the firmware
+  . version directory of modem_a ('modem_img', mounted where its link
+  . images/default points to). rild_modem is the modem of
+  . telephony_modem: its config ROM 'modem_config', its state report
+  . 'modem_state'.
+
+  + start files | caps: 200 | ram: 8M
+    . the phone's data (/data/device of the storage) and the daemons' /data
+    . (/data/modem, made at the first start), each client at its root
+    + binary vfs
+    + provides | + service File_system
+    + config
+      + vfs
+        + dir device | + fs | label: device -> /device
+        + dir store  | + fs | label: data -> /
+        + import
+          + dir store
+            + dir modem
+              + inline .keep | : keep
+              + dir property | + inline .keep | : keep
+      + policy | label_suffix: data -> /           | root: /store/modem                        | writeable: yes
+      + policy | label_suffix: efs_src -> /        | root: /device/efs
+      + policy | label_suffix: persist -> /        | root: /device/persist
+      + policy | label_suffix: devicetree -> /     | root: /device/devicetree
+      + policy | label_suffix: replay -> /         | root: /device/modem_userdata/replay
+      + policy | label_suffix: device -> /         | root: /device
+    + route
+      + service File_system | label: device -> /device | + parent | label: device -> /device
+      + service File_system | label: data -> /         | + parent | label: data -> /
+      + any-service | + parent
+
+  + start rules | caps: 100 | ram: 2M
+    . the orchestrator's rules, made by the bundle from the init files
+    + binary fs_rom
+    + provides | + service ROM
+    + route
+      + service File_system | + parent | label: proprietary -> /proprietary/modem
+      + any-service | + parent
+
+  + start efs | caps: 150 | ram: 8M
+    . rfsd's /mnt/vendor/efs, in RAM, with the phone's NV files
+    + binary vfs
+    + provides | + service File_system
+    + config
+      + vfs
+        + ram
+        + import | + fs | label: efs_src -> /
+      + default-policy | root: / | writeable: yes
+    + route
+      + service File_system | + child files
+      + any-service | + parent
+
+  + start android_prop | caps: 200 | ram: 8M
+    + provides | + service Android_property
+    + config | permissive: no
+      . the properties of the build, then those of the boot loader, as
+      . Android's init sets them
+      + defaults | file: /android/system/build.prop        | format: build_prop
+      + defaults | file: /android/system_ext/etc/build.prop | format: build_prop
+      + defaults | file: /android/vendor/build.prop        | format: build_prop
+      + defaults | file: /device/bootconfig                | format: bootconfig
+      . cbd reads modem_a; rfsd starts with cbd and reads modem.bin's path
+      . before cbd publishes it
+      + property | name: vendor.modem.bin.path     | value: /mnt/vendor/modem_img/images/default//modem.bin
+      + property | name: vendor.cbd.modem_bin_type | value: 2
+      + persist | file: /data/property/persistent
+      + policy | label: modem_orchestrator -> properties | watch: yes
+        + allow | prefix:
+      + policy | label_prefix: modem_orchestrator -> cpboot-daemon ->
+        + allow | prefix: vendor.cbd.
+        + allow | prefix: vendor.modem.
+        + allow | name: vendor.sys.rild_reset
+        + allow | name: persist.vendor.modem.efs.clear.action
+      + policy | label_prefix: modem_orchestrator -> ril-daemon ->
+        + allow | prefix: vendor.ril.
+        + allow | prefix: persist.vendor.radio.
+        + allow | prefix: persist.radio.uim.remote.
+        + allow | name: gsm.version.ril-impl
+      + policy | label_prefix: modem_orchestrator -> RFS-daemon ->
+        + allow | name: vendor.ril.cbd.rfs_check_done
+        + allow | name: persist.vendor.modem.efs.clear.action
+        + allow | name: persist.vendor.modem.baseband.version
+      + policy | label_prefix: modem_orchestrator -> init.shared_modem_platform ->
+        + allow | name: persist.vendor.modem.experiment.volte_mif_off
+        + allow | prefix: vendor.modem.cat_profile_ongoing_
+      + policy | label: rild_modem -> properties | watch: yes
+      + vfs
+        + dir android | + fs | label: android -> /
+        + dir device  | + fs | label: device -> /
+        + dir data    | + fs | label: data -> /
+        + dir dev     | + log
+      + libc | stdout: /dev/log | stderr: /dev/log
+    + route
+      + service File_system | label: android -> / | + parent | label: proprietary -> /proprietary
+      + service File_system | + child files
+      + any-service | + parent
+
+  + start modem_orchestrator | caps: 3700 | ram: 1100M
+    + provides | + service Android_binder
+    + config
+      . Android's init: 'class_start core' (on boot), then 'class_start main'
+      + class_start core
+      + class_start main
+      + parent-provides
+        + service ROM
+        + service PD
+        + service CPU
+        + service LOG
+        + service RM
+        + service Timer
+        + service Rtc
+        + service Android_property
+        + service Android_chardev
+        + service File_system
+      . rild's radio interfaces for rild_modem
+      + service Android_binder
+        + default-policy | + child ril-daemon
+      + template | service: cpboot-daemon | caps: 600 | ram: 400M
+        + loader | log_level: warn
+          + env | value: ANDROID_ROOT=/system
+          + property_service
+          + chardev | prefix: /dev/umts_
+          + profile | lib: android_profile_cbd.lib.so
+          + vfs
+            + fs | label: android -> /
+            + dir mnt
+              + dir vendor
+                + dir modem_img
+                  + dir images
+                    + dir default | + fs | label: modem_img -> / | buffer_size: 1M | writeable: no
+                + dir efs       | + fs | label: efs_src -> /
+                + dir persist   | + dir modem | + fs | label: persist -> /
+                + dir modem_userdata | + ram
+            + dir sys
+              + dir firmware
+                + dir devicetree
+                  + dir base
+                    + dir chosen
+                      + dir plat   | + fs | label: devicetree -> /
+                      + dir config | + fs | label: devicetree -> /
+            + dir proc | + fs | label: device -> /
+            + dir data | + fs | label: data -> /
+            + dir dev
+              + log
+              + jitterentropy random
+            + import
+              + dir mnt
+                + dir vendor
+                  + dir modem_userdata
+                    + dir replay | + fs | label: replay -> /
+          + libc | stdout: /dev/log | stderr: /dev/log | rng: /dev/random | cwd: /
+      + template | service: ril-daemon | caps: 1000 | ram: 200M
+        + provides | + service Android_binder
+        + loader | object_map: yes | log_level: warn
+          + env | value: ANDROID_ROOT=/system
+          + property_service
+          + chardev | prefix: /dev/umts_
+          + net_interfaces | prefix: rmnet | count: 30
+          + export_binder
+          + vfs
+            + fs | label: android -> /
+            + dir data | + fs | label: data -> /
+            + dir dev
+              + log
+              + jitterentropy random
+              + rtc
+            + import
+              + dir data
+                + dir vendor
+                  + dir rild  | + inline .keep | : keep
+                  + dir radio | + inline .keep | : keep
+          + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc | rng: /dev/random | cwd: /
+      + template | service: RFS-daemon | caps: 600 | ram: 200M
+        + loader | log_level: warn
+          + env | value: ANDROID_ROOT=/system
+          + property_service
+          + chardev | prefix: /dev/umts_
+          + vfs
+            + fs | label: android -> /
+            + dir mnt
+              + dir vendor
+                + dir modem_img
+                  + dir images
+                    + dir default | + fs | label: modem_img -> / | buffer_size: 1M | writeable: no
+                + dir efs       | + fs | label: efs -> /
+            + dir dev
+              + log
+              + jitterentropy random
+              + rtc
+            + dir data | + fs | label: data -> /
+            + import
+              + dir data | + dir vendor | + dir log | + dir rfsd | + inline .keep | : keep
+          + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc | rng: /dev/random | cwd: /
+      + template | service: init.shared_modem_platform | caps: 600 | ram: 200M
+        . the stock build of shared_modem_platform uses Shadow Call Stack
+        + loader | shadow_call_stack: yes | log_level: warn
+          + env | value: ANDROID_ROOT=/system
+          + property_service
+          + chardev | prefix: /dev/umts_
+          + chardev | prefix: /dev/oem_ipc
+          + vfs
+            + fs | label: android -> /
+            + dir mnt
+              + dir vendor
+                + dir modem_img
+                  + dir images
+                    + dir default | + fs | label: modem_img -> / | buffer_size: 1M | writeable: no
+                + dir modem_userdata | + ram
+            + dir data | + fs | label: data -> /
+            + dir dev
+              + log
+              + jitterentropy random
+              + rtc
+            + import
+              + dir data | + dir vendor | + dir radio | + inline .keep | : keep
+              + dir mnt
+                + dir vendor
+                  + dir modem_userdata
+                    + dir replay | + inline .keep | : keep
+          + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc | rng: /dev/random | cwd: /
+      + vfs
+        + dir data | + fs | label: data -> /
+        + dir dev  | + log
+      + libc | stdout: /dev/log | stderr: /dev/log
+    + route
+      + service ROM | label: rules | + child rules
+      + service Android_property | + child android_prop
+      + service File_system | label_suffix: android -> /   | + parent | label: proprietary -> /proprietary
+      + service File_system | label_suffix: modem_img -> / | + parent | label: modem_img -> /
+      + service File_system | label_prefix: RFS-daemon -> efs | + child efs
+      + service File_system | + child files
+      + any-service | + parent
+
+  + start rild_modem | caps: 300 | ram: 16M
+    + config | + libc
+    + route
+      + service Android_binder   | + child modem_orchestrator
+      + service ROM | label: modem_config | + parent | label: modem_config
+      + service ROM | label: settings | + parent | label: rild_modem_settings
+      + service Report           | + parent | label: modem_state
+      + service Android_property | + child android_prop
+      + any-service              | + parent
+-

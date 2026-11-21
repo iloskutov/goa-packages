@@ -1,0 +1,14 @@
+iloskutov_pixel7/src/android_prop
+iloskutov_pixel7/src/android_binder
+iloskutov_pixel7/src/android_loader
+iloskutov_pixel7/src/modem_orchestrator
+iloskutov_pixel7/src/rild_modem
+genodelabs/src/init
+genodelabs/src/sandbox
+genodelabs/src/vfs
+genodelabs/src/vfs_import
+genodelabs/src/vfs_jitterentropy
+genodelabs/src/fs_rom
+genodelabs/src/libc
+genodelabs/src/posix
+genodelabs/src/stdcxx

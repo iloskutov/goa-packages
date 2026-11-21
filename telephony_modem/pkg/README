@@ -1,0 +1,13 @@
+Telephony of MüesliOS with the phone's modem
+
+The pkg 'telephony' without its modem stub: 'modem_link', 'call_log',
+'sms_store', 'notifications', 'contacts_service' with their report_rom, in a
+nested init. The modem is a component of its own, 'rild_modem' of the pkg
+'modem_stack': it reports its state to the channel 'modem_state' and reads
+its config from the channel 'modem_config', which this pkg reports.
+
+The channels are those of 'telephony', of the system's report server: the
+reports 'call_state', 'network_state', 'notifications', 'contacts',
+'call_log', 'messages', the ROMs of the shell and the apps 'call_request',
+'call_action', 'phone_view', 'sms_request', 'messages_view', 'ui_state',
+'contacts_request'.
