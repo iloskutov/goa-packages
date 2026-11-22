@@ -1,4 +1,4 @@
-all: contacts
+all: contacts_app
 
-contacts: main.cc
+contacts_app: main.cc
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@

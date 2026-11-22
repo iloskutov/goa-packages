@@ -1,4 +1,4 @@
-all: messages
+all: messages_app
 
-messages: main.cc
+messages_app: main.cc
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@
