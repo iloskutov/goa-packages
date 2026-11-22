@@ -190,8 +190,13 @@ class Vmm::Virtio_split_queue
 		                   uint16_t const queue_num,
 		                   Ram           &ram)
 		:
-			_avail(ram.to_local_range({(char *)driver_area, 6+2*(size_t)queue_num}), queue_num),
-			_used(ram.to_local_range({(char *)device_area, 6+8*(size_t)queue_num}), queue_num),
+			/*
+			 * The rings are Mmio objects of the size of a queue of MAX_SIZE
+			 * entries, a smaller queue (QueueNum < QueueNumMax) is accessed
+			 * below 'queue_num' only
+			 */
+			_avail(ram.to_local_range({(char *)driver_area, Avail_queue::SIZE}), queue_num),
+			_used(ram.to_local_range({(char *)device_area, Used_queue::SIZE}), queue_num),
 			_descriptors(ram, descriptor_area, queue_num),
 			_ram(ram) { }
 

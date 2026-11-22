@@ -14,7 +14,7 @@
 #include <config.h>
 #include <vm.h>
 #include <base/attached_rom_dataspace.h>
-#include <base/component.h>
+#include <libc/component.h>
 #include <base/env.h>
 #include <base/heap.h>
 #include <util/reconstructible.h>
@@ -47,4 +47,4 @@ struct Main
 };
 
 
-void Component::construct(Env &env) { static Main m(env); }
+void Libc::Component::construct(Libc::Env &env) { static Main m(env); }

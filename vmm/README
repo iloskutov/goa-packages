@@ -1,0 +1,19 @@
+VMM for Linux guests on base-hw (arm_v8a)
+
+A fork of the virtual-machine monitor of Genode's os repository
+(repos/os/src/server/vmm, at the tree's commit 4caa272a25), built with Goa,
+so that its device models can grow without changes to the main repository:
+virgl for virtio-gpu, virtio-snd, the sensors and the GNSS feed of the
+Waydroid guest. The upstream
+README is README.upstream, the configuration is the same.
+
+Differences to upstream:
+
+- a libc component: Goa builds the 'blit' library with the libc's headers,
+  and the virgl renderer will need the libc;
+- a split queue smaller than QueueNumMax is accepted (upstream reads the
+  avail and used rings as Mmio objects of 512 entries and rejects a ring
+  of fewer).
+
+It needs the VM service of base-hw (core). Tested with the bare-metal
+guests of repos/muesli/src/test/vm_guest, run scripts repos/muesli/run/vmm_*.

@@ -1,0 +1,12 @@
+genodelabs/api/base
+genodelabs/api/base-hw
+genodelabs/api/os
+genodelabs/api/blit
+genodelabs/api/libc
+genodelabs/api/block_session
+genodelabs/api/framebuffer_session
+genodelabs/api/gui_session
+genodelabs/api/input_session
+genodelabs/api/nic_session
+genodelabs/api/terminal_session
+genodelabs/api/timer_session
