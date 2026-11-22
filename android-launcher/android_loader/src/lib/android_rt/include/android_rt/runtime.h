@@ -225,6 +225,23 @@ namespace Android_rt {
 	void *profile_override(char const *name);
 
 	/**
+	 * Shadow Call Stack of the program's code (loader config
+	 * 'shadow_call_stack: yes')
+	 *
+	 * Code built with '-fsanitize=shadow-call-stack' keeps the return
+	 * addresses on a stack of its own that x18 points to, as bionic sets
+	 * it up per thread. The runtime gives every thread block such a stack
+	 * (its base at tp-32, the current top at tp-24), enters Android code
+	 * with x18 pointing to it ('scs_call'), and calls its own functions
+	 * from Android code through thunks that keep x18 across them: Genode
+	 * code uses x18 as a scratch register.
+	 */
+	void shadow_call_stack(bool);
+	bool shadow_call_stack();
+
+	enum { SCS_SIZE = 64*1024, SCS_TOP_OFFSET = -24, SCS_BASE_OFFSET = -32 };
+
+	/**
 	 * ioctl-payload function the profile registered for 'cmd', or nullptr
 	 */
 	Ioctl_payload_fn ioctl_payload_hook(unsigned long cmd);
@@ -236,6 +253,20 @@ class Android_rt::Overrides : public Android_elf::Overrides
 	private:
 
 		Android_elf::Memory &_code;   /* executable memory for stubs */
+
+		/* thunks of the shadow call stack, by target */
+		enum { MAX_THUNKS = 4096 };
+		struct Thunk { void *target; void *code; };
+		Thunk    _thunks[MAX_THUNKS] { };
+		unsigned _thunk_count = 0;
+
+		/**
+		 * Code that calls 'target' with x18 kept ('art_scs_thunk'), or
+		 * 'target' itself without shadow call stack
+		 */
+		void *_scs_thunk(void *target);
+
+		void *_find(char const *name);
 
 	public:
 
@@ -251,5 +282,34 @@ class Android_rt::Overrides : public Android_elf::Overrides
 /* assembly helpers (entry.S) */
 extern "C" void art_tlsdesc_static();
 extern "C" [[noreturn]] void art_enter(void *entry, void *raw_args);
+extern "C" void art_scs_thunk();
+extern "C" uint64_t art_scs_call(void const *fn, uint64_t, uint64_t,
+                                         uint64_t, uint64_t);
+
+namespace Android_rt {
+
+	static inline uint64_t scs_arg(decltype(nullptr)) { return 0; }
+
+	template <typename T>
+	static inline uint64_t scs_arg(T v) { return (uint64_t)v; }
+
+	/**
+	 * Call the Android function 'fn' (at most four integer arguments)
+	 * with x18 at the calling thread's shadow call stack
+	 */
+	template <typename R, typename... ARGS>
+	static inline R scs_call(R (*fn)(ARGS...), auto... args)
+	{
+		static_assert(sizeof...(ARGS) <= 4, "scs_call: at most four arguments");
+		if (!shadow_call_stack())
+			return fn(args...);
+
+		uint64_t a[4] { scs_arg(args)... };
+		if constexpr (__is_same(R, void))
+			art_scs_call((void const *)fn, a[0], a[1], a[2], a[3]);
+		else
+			return (R)art_scs_call((void const *)fn, a[0], a[1], a[2], a[3]);
+	}
+}
 
 #endif /* _ANDROID_RT__RUNTIME_H_ */

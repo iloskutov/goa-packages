@@ -506,7 +506,7 @@ namespace {
 				binder_status_t st = STATUS_UNKNOWN_TRANSACTION;
 				AIBinder *root = w.sc->root();
 				if (in && out && root && root->clazz && root->clazz->on_transact)
-					st = root->clazz->on_transact(root, w.code, in, out);
+					st = scs_call(root->clazz->on_transact, root, w.code, in, out);
 
 				if (w.done) {   /* two-way: place the reply back into the txn area */
 					uint32_t const rl = out ? uint32_t(Android_binder::parcel_size(out)) : 0;
@@ -751,7 +751,7 @@ namespace {
 				return;
 			}
 			AParcel *out = Android_binder::parcel_create();
-			if (out) c->on_transact(binder, code, &in, out);
+			if (out) scs_call(c->on_transact, binder, code, &in, out);
 			AParcel_delete(out);
 		}
 	};
@@ -972,7 +972,7 @@ extern "C" {
 		if (!b) return nullptr;
 		b->clazz = clazz;
 		b->strong = 1;
-		if (clazz && clazz->on_create) b->user = clazz->on_create(args);
+		if (clazz && clazz->on_create) b->user = scs_call(clazz->on_create, args);
 		return b;
 	}
 
@@ -996,7 +996,7 @@ extern "C" {
 			}
 			if (b->kind == LOCAL && !b->destroyed) {
 				b->destroyed = true;
-				if (b->clazz && b->clazz->on_destroy) b->clazz->on_destroy(b->user);
+				if (b->clazz && b->clazz->on_destroy) scs_call(b->clazz->on_destroy, b->user);
 			}
 			/* the struct of a local object or a root proxy is intentionally
 			   leaked: weak refs may still reference it in this bring-up
@@ -1069,7 +1069,7 @@ extern "C" {
 		} else {   /* LOCAL: run directly */
 			*out = Android_binder::parcel_create();
 			if (b->clazz && b->clazz->on_transact && *out)
-				st = b->clazz->on_transact(b, code, ip, *out);
+				st = scs_call(b->clazz->on_transact, b, code, ip, *out);
 		}
 
 		AParcel_delete(ip);

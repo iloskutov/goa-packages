@@ -151,9 +151,9 @@ extern "C" {
 		if (a.sa_flags & SA_SIGINFO_) {
 			uint8_t info[128] { };                                     /* siginfo_t */
 			memcpy(info, &sig, sizeof(sig));                           /* si_signo */
-			a.sa_sigaction(sig, info, nullptr);
+			scs_call(a.sa_sigaction, sig, info, nullptr);
 		} else
-			a.sa_handler(sig);
+			scs_call(a.sa_handler, sig);
 		return 0;
 	}
 
@@ -246,9 +246,9 @@ extern "C" {
 			info.signo = n.signo;
 			info.code  = SI_TIMER_;
 			info.value = n.value;
-			a.sa_sigaction(n.signo, &info, nullptr);
+			scs_call(a.sa_sigaction, n.signo, &info, nullptr);
 		} else
-			a.sa_handler(n.signo);
+			scs_call(a.sa_handler, n.signo);
 	}
 
 	/* waits for the next expiry (or a change of the table) and notifies */

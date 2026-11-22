@@ -20,7 +20,9 @@
  *     ...                                         /vendor, /system, ...
  *
  * The attribute 'object_map: yes' of the config logs each object's load
- * address.
+ * address. 'shadow_call_stack: yes' runs a program built with Shadow Call
+ * Stack (x18), e.g. shared_modem_platform of the stock Pixel build
+ * (android_rt/runtime.h).
  */
 
 /*
@@ -255,6 +257,7 @@ struct Loader : Noncopyable
 			Android_rt::verbose(config.attribute_value("verbose", false));
 			Android_rt::log_level(_log_level(config));
 			_object_map = config.attribute_value("object_map", false);
+			Android_rt::shadow_call_stack(config.attribute_value("shadow_call_stack", false));
 			config.for_each_sub_node("arg", [&] (Node const &n) {
 				if (_argc < MAX_ARGS) _arg_str[_argc++] = n.attribute_value("value", Value()); });
 			config.for_each_sub_node("env", [&] (Node const &n) {

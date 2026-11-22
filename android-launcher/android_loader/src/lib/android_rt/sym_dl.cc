@@ -178,7 +178,7 @@ extern "C" {
 			Object const &o = *l.object(i);
 			Phdr_info info { uint64_t(o.base()), l.path(i), o.phdrs(), uint16_t(o.phnum()),
 			                 l.object_count(), 0, 0, nullptr };
-			int const r = cb(&info, sizeof(info), data);
+			int const r = scs_call(cb, &info, sizeof(info), data);
 			if (r) return r;
 		}
 		return 0;

@@ -142,7 +142,7 @@ namespace {
 		Start const s = *(Start *)p;
 		free(p);
 		set_tp(s.tp);
-		return s.fn(s.arg);
+		return scs_call(s.fn, s.arg);
 	}
 }
 
@@ -387,7 +387,7 @@ extern "C" {
 		int expected = INIT;
 		if (__atomic_compare_exchange_n(once, &expected, RUNNING, false,
 		                                __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-			fn();
+			scs_call(fn);
 			__atomic_store_n(once, DONE, __ATOMIC_RELEASE);
 			return 0;
 		}

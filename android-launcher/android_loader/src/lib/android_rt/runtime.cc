@@ -43,6 +43,7 @@ namespace {
 
 	Linker    *program_linker;
 	Memory    *program_memory;
+	bool       scs_enabled;     /* shadow call stack */
 	Android_rt::Overrides *program_overrides;
 	bool       exiting;
 	bool       verbose_start;
@@ -63,6 +64,9 @@ namespace {
 
 
 Linker &Android_rt::linker() { return *program_linker; }
+
+void Android_rt::shadow_call_stack(bool on) { scs_enabled = on; }
+bool Android_rt::shadow_call_stack()        { return scs_enabled; }
 
 char const *Android_rt::program_name() { return argv0; }
 
@@ -115,6 +119,15 @@ uint8_t *Android_rt::create_thread_block()
 	}
 	((uint64_t *)tp)[SLOT_STACK_GUARD] = canary;
 
+	/* the shadow call stack of the thread, base and top below tp */
+	uint8_t *scs = nullptr;
+	if (scs_enabled) {
+		scs = program_memory->alloc(SCS_SIZE, 16);
+		if (!scs) { Genode::error("android_rt: no memory for a shadow call stack"); ::_exit(1); }
+	}
+	*(uint8_t **)(tp + SCS_BASE_OFFSET) = scs;
+	*(uint8_t **)(tp + SCS_TOP_OFFSET)  = scs;
+
 	Genode::Mutex::Guard guard(blocks_mutex);
 	if (block_count < MAX_THREADS) blocks[block_count++] = tp;
 	else Genode::warning("android_rt: thread-block registry full (dlopen TLS may miss threads)");
@@ -153,7 +166,7 @@ void Android_rt::exit_program(int status)
 				if (!atexit_count) break;
 				a = atexit_list[--atexit_count];
 			}
-			a.fn(a.arg);
+			scs_call(a.fn, a.arg);
 		}
 
 		/* fini arrays in reverse constructor order */
@@ -164,7 +177,7 @@ void Android_rt::exit_program(int status)
 				void (**arr)(); size_t count;
 				program_linker->object(order[n])->fini_array(arr, count);
 				for (size_t k = count; k-- > 0; )
-					if (arr[k] && arr[k] != (void (*)())-1) arr[k]();
+					if (arr[k] && arr[k] != (void (*)())-1) scs_call(arr[k]);
 			}
 		}
 	}
@@ -193,7 +206,7 @@ extern "C" {
 		return 0;
 	}
 
-	static void call_plain(void *fn) { ((void (*)())fn)(); }
+	static void call_plain(void *fn) { scs_call((void (*)())fn); }
 
 	int art_atexit(void (*fn)()) { return art___cxa_atexit(call_plain, (void *)fn, nullptr); }
 
@@ -230,7 +243,7 @@ extern "C" {
 		char     **argv = (char **)(raw + 1);
 		char     **envp = argv + argc + 1;
 
-		exit_program(slingshot(argc, argv, envp));
+		exit_program(scs_call(slingshot, argc, argv, envp));
 	}
 
 	int *art___errno() { return errno_location(); }
@@ -263,7 +276,62 @@ static Export const core_exports[] = {
  ** Overrides **
  ***************/
 
+/*
+ * The runtime's exports that are no functions, and the unwinder, which
+ * leaves its callers by the landing pads: never through a thunk
+ */
+static bool scs_thunk_unfit(char const *name)
+{
+	static char const * const data[] = {
+		"environ", "optarg", "optind", "opterr", "stdin", "stdout", "stderr",
+		"__stack_chk_guard" };
+
+	for (char const *d : data)
+		if (!strcmp(d, name)) return true;
+
+	return !Genode::strcmp(name, "_Unwind_", 8);
+}
+
+
+void *Android_rt::Overrides::_scs_thunk(void *target)
+{
+	if (!scs_enabled || !target)
+		return target;
+
+	for (unsigned i = 0; i < _thunk_count; i++)
+		if (_thunks[i].target == target) return _thunks[i].code;
+
+	if (_thunk_count == MAX_THUNKS) {
+		Genode::error("android_rt: too many shadow-call-stack thunks");
+		::_exit(1);
+	}
+
+	/* ldr x16, target; ldr x17, art_scs_thunk; br x17 */
+	uint32_t *code = (uint32_t *)_code.alloc(32, 16);
+	if (!code) return nullptr;
+
+	code[0] = 0x58000090;
+	code[1] = 0x580000b1;
+	code[2] = 0xd61f0220;
+	code[3] = 0xd503201f;
+	((uint64_t *)code)[2] = uint64_t(target);
+	((uint64_t *)code)[3] = uint64_t(art_scs_thunk);
+
+	Genode::cache_coherent(Genode::addr_t(code), 32);
+
+	_thunks[_thunk_count++] = { target, code };
+	return code;
+}
+
+
 void *Android_rt::Overrides::find(char const *name)
+{
+	void *const p = _find(name);
+	return (p && !scs_thunk_unfit(name)) ? _scs_thunk(p) : p;
+}
+
+
+void *Android_rt::Overrides::_find(char const *name)
 {
 	if (void *p = profile_override(name)) return p;
 
@@ -303,7 +371,7 @@ void *Android_rt::Overrides::stub(char const *name)
 	((uint64_t *)code)[3] = uint64_t(art_unimplemented);
 
 	Genode::cache_coherent(Genode::addr_t(code), 32);
-	return code;
+	return _scs_thunk(code);
 }
 
 
@@ -344,7 +412,8 @@ void Android_rt::start_program(Linker &linker, Memory &mem, Android_rt::Override
 			if (arr[k] && arr[k] != (void (*)())-1) {
 				if (verbose_start)
 					Genode::log("android_rt:   ctor ", k, " at +", Genode::Hex((uint8_t *)arr[k] - linker.object(i)->base()));
-				((void (*)(int, char const * const *, char const * const *))arr[k])(argc, argv, envp);
+				scs_call((void (*)(int, char const * const *, char const * const *))arr[k],
+				         argc, argv, envp);
 			}
 	});
 
