@@ -6,7 +6,11 @@ the driver 'panthor_gpu' of the Genode tree, protocol
 'include/gpu/panthor_session.h' of the api archive 'gpu_panthor'.
 
 The EGL platform loads 'mesa26_gpu.lib.so', route this ROM to the back end:
-'mesa26_gpu-panfrost.lib.so' or 'mesa26_gpu-softpipe.lib.so'.
+'mesa26_gpu-panfrost.lib.so' or 'mesa26_gpu-softpipe.lib.so'. Each back end is
+packed alone in a tar of the binary archive ('mesa26_gpu-panfrost.tar',
+'mesa26_gpu-softpipe.tar') and has no symbols in the API, so that a client is
+never linked against a back end: the pkgs 'mesa26_gpu-panfrost' and
+'mesa26_gpu-softpipe' serve it from the tar, a run script unpacks it.
 
 Mesa generates part of its sources at build time, and the libpan shaders of
 panfrost need LLVM, clang, and the SPIR-V translator. So the import runs a meson
