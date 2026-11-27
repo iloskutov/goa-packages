@@ -1,0 +1,46 @@
+runtime | ram: 24M | caps: 400 | binary: init
++ provides
+  + rom
+  + gpu
++ content
+  + rom ld.lib.so
+  + rom init
+  + rom vfs
+  + rom vfs.lib.so
+  + rom cached_fs_rom
+  + rom black_hole
+  + rom mesa26_gpu-softpipe.tar
++ config
+  . every ROM request gets the softpipe driver as 'mesa26_gpu.lib.so', a
+  . Gpu session goes to the dummy of 'black_hole': softpipe renders on the CPU
+  + service ROM | + default-policy | + child cached_fs_rom | label: mesa26_gpu-softpipe.lib.so
+  + service Gpu | + default-policy | + child black_hole
+
+  + parent-provides
+    + service ROM
+    + service PD
+    + service RM
+    + service CPU
+    + service LOG
+
+  + default-route
+    + any-service
+      + parent
+      + any-child
+
+  + default | caps: 100 | ram: 1M
+
+  + start vfs | ram: 5M
+    + provides | + service File_system
+    + config
+      + vfs | + tar mesa26_gpu-softpipe.tar
+      + default-policy | root: / | writeable: no
+
+  + start cached_fs_rom | ram: 8M
+    + provides | + service ROM
+    + config
+
+  + start black_hole | ram: 2M
+    + provides | + service Gpu
+    + config | + gpu
+-

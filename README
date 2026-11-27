@@ -16,6 +16,10 @@ a Goa project, some are grouped in a directory:
 
 :mesa26:     Mesa with the gallium drivers panfrost and softpipe, its EGL, and
              libdrm with a back end for the driver 'panthor_gpu', see its README.
+:mesa26_gpu-panfrost, mesa26_gpu-softpipe: A driver of 'mesa26' as the ROM
+             'mesa26_gpu.lib.so', for the GPU driver 'panthor_gpu' or on the
+             CPU (with a Gpu session of 'black_hole'): a Mesa app routes its
+             'gpu' to the GPU driver or to the softpipe pkg.
 :mesa26_egl: Rendering test for Mesa, without a display.
 :glmark2_26: The benchmark glmark2 for this Mesa.
 :usb_acm:    USB serial port, a function of the USB gadget driver of 'repos/pixel'.

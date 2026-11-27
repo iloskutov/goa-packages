@@ -1,7 +1,9 @@
-glmark2 with Mesa's softpipe
+glmark2 with Mesa
 
-The benchmark glmark2 in a window of 540x800, rendered on the CPU by the
-softpipe driver of 'mesa26' (no GPU): three scenes of 5 s each in a loop.
-It logs one line per scene with its frame rate:
+The benchmark glmark2 in a window of 540x800, rendered by the Mesa driver of
+its 'gpu': on the GPU driver 'panthor_gpu' the one of 'mesa26_gpu-panfrost',
+on 'mesa26_gpu-softpipe' softpipe on the CPU (the ROM 'mesa26_gpu.lib.so'
+comes from that pkg). Three scenes of 5 s each in a loop. It logs one line per scene
+with its frame rate:
 
 ! [glmark2] [build] use-vbo=true: FPS: N FrameTime: T ms

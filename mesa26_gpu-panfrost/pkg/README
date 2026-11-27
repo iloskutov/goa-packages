@@ -1,0 +1,7 @@
+Mesa 26 on the GPU: panfrost
+
+The panfrost driver of 'mesa26' (Mali, on the Pixel 7 the Mali-G710 of the
+driver 'panthor_gpu') as the ROM 'mesa26_gpu.lib.so': every ROM request of a
+client gets it. Its 'gpu' names the GPU driver it belongs to, it opens no
+session: a Mesa app routes its 'gpu' to that driver, and its ROM
+'mesa26_gpu.lib.so' comes from here.

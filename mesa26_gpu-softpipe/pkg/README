@@ -1,0 +1,6 @@
+Mesa 26 on the CPU: softpipe
+
+The softpipe driver of 'mesa26' as the ROM 'mesa26_gpu.lib.so' (every ROM
+request of a client gets it) and a Gpu session of 'black_hole', which softpipe
+does not use: a Mesa app routes its 'gpu' here and renders on the CPU, its
+ROM 'mesa26_gpu.lib.so' comes from here as well.

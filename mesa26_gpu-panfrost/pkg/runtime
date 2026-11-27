@@ -1,0 +1,42 @@
+runtime | ram: 16M | caps: 300 | binary: init
++ requires
+  + gpu
++ provides
+  + rom
++ content
+  + rom ld.lib.so
+  + rom init
+  + rom vfs
+  + rom vfs.lib.so
+  + rom cached_fs_rom
+  + rom mesa26_gpu-panfrost.tar
++ config
+  . every ROM request gets the panfrost driver as 'mesa26_gpu.lib.so'; the
+  . 'gpu' names the GPU driver this Mesa driver belongs to, no session is
+  . opened: a Mesa app whose 'gpu' goes to that driver gets its ROM here
+  + service ROM | + default-policy | + child cached_fs_rom | label: mesa26_gpu-panfrost.lib.so
+
+  + parent-provides
+    + service ROM
+    + service PD
+    + service RM
+    + service CPU
+    + service LOG
+
+  + default-route
+    + any-service
+      + parent
+      + any-child
+
+  + default | caps: 100 | ram: 1M
+
+  + start vfs | ram: 5M
+    + provides | + service File_system
+    + config
+      + vfs | + tar mesa26_gpu-panfrost.tar
+      + default-policy | root: / | writeable: no
+
+  + start cached_fs_rom | ram: 8M
+    + provides | + service ROM
+    + config
+-
