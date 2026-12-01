@@ -12,6 +12,12 @@
  * buffer of 32 bit per pixel that belongs to the application. The software
  * back end presents into it with the loader's 'putImage', a hardware back
  * end renders into a linear image and copies it at swap.
+ *
+ * A window of type FLIPPED ('Genode_egl_window_flipped') has a buffer of two
+ * frames. The frame goes to the hidden half and the window's 'flip' is
+ * called at swap. A hardware back end that can render into the buffer
+ * directly creates the render targets of the halves itself (no
+ * 'back_image'); otherwise the frame is copied into the hidden half.
  */
 
 /*
@@ -85,6 +91,24 @@ unsigned dri2_genode_add_configs(_EGLDisplay *disp)
 }
 
 
+bool dri2_genode_create_back_image(_EGLDisplay *disp, struct dri2_egl_surface *surf)
+{
+	struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+
+	surf->back_image =
+		dri_create_image(dri2_dpy->dri_screen_render_gpu,
+		                 surf->base.Width, surf->base.Height,
+		                 PIPE_FORMAT_BGRX8888_UNORM, NULL, 0,
+		                 __DRI_IMAGE_USE_LINEAR | __DRI_IMAGE_USE_BACKBUFFER,
+		                 NULL);
+	if (!surf->back_image) {
+		_eglError(EGL_BAD_ALLOC, "genode: back image");
+		return false;
+	}
+	return true;
+}
+
+
 static _EGLSurface *_create_surface(_EGLDisplay *disp, _EGLConfig *conf,
                                     void *native_window,
                                     const EGLint *attrib_list,
@@ -93,6 +117,7 @@ static _EGLSurface *_create_surface(_EGLDisplay *disp, _EGLConfig *conf,
 	struct dri2_egl_display *dri2_dpy  = dri2_egl_display(disp);
 	struct dri2_egl_config  *dri2_conf = dri2_egl_config(conf);
 	struct Genode_egl_window *window   = native_window;
+	struct dri2_genode_surface *genode_surf;
 	struct dri2_egl_surface *dri2_surf;
 	const struct dri_config *config;
 
@@ -101,29 +126,51 @@ static _EGLSurface *_create_surface(_EGLDisplay *disp, _EGLConfig *conf,
 		return NULL;
 	}
 
-	dri2_surf = calloc(1, sizeof *dri2_surf);
-	if (!dri2_surf) {
+	genode_surf = calloc(1, sizeof *genode_surf);
+	if (!genode_surf) {
 		_eglError(EGL_BAD_ALLOC, "genode: create surface");
 		return NULL;
+	}
+	genode_surf->dma_buf = -1;
+	dri2_surf = &genode_surf->base;
+
+	/*
+	 * A window of type FLIPPED keeps its type: the application passed the
+	 * larger structure. Old applications may leave the type of a window
+	 * unset, it is overwritten for them as before.
+	 */
+	if (type == WINDOW && window->type == FLIPPED) {
+		struct Genode_egl_window_flipped const *flipped =
+			(struct Genode_egl_window_flipped const *)window;
+
+		if (!flipped->flip || !flipped->addr
+		 || flipped->stride < flipped->width*4) {
+			_eglError(EGL_BAD_NATIVE_WINDOW,
+			          "genode: flipped window without flip, buffer or stride");
+			goto cleanup_surf;
+		}
+		type = FLIPPED;
 	}
 
 	/*
 	 * A pixmap is handled like a window (rendering into a back buffer that
-	 * is copied at swap), as in the stock port. The native pixmap structure
-	 * is copied because the application may release it.
+	 * is copied at swap), as in the stock port.
+	 *
+	 * The surface keeps a copy of the native structure and never reads the
+	 * application's structure after this function: the application may
+	 * release it (a pixmap) or free it before the deferred destruction of a
+	 * surface that is still current.
 	 */
 	window->type = type;
-	if (type == PIXMAP) {
-		struct Genode_egl_window *copy = calloc(1, sizeof *copy);
-		if (!copy)
-			goto cleanup_surf;
-		*copy  = *window;
-		window = copy;
-	}
+	if (type == FLIPPED)
+		genode_surf->win.flipped = *(struct Genode_egl_window_flipped const *)window;
+	else
+		genode_surf->win.window  = *window;
+	window = &genode_surf->win.window;
 
 	if (!dri2_init_surface(&dri2_surf->base, disp, EGL_WINDOW_BIT, conf,
 	                       attrib_list, false, native_window))
-		goto cleanup_window;
+		goto cleanup_surf;
 
 	dri2_surf->g_win       = window;
 	dri2_surf->base.Width  = window->width;
@@ -134,22 +181,17 @@ static _EGLSurface *_create_surface(_EGLDisplay *disp, _EGLConfig *conf,
 	                             dri2_surf->base.GLColorspace);
 	if (!config) {
 		_eglError(EGL_BAD_MATCH, "genode: unsupported surface type / colorspace");
-		goto cleanup_window;
+		goto cleanup_surf;
 	}
 
-	/* a hardware driver renders into an image that is copied at swap */
-	if (!dri2_dpy->swrast) {
-		dri2_surf->back_image =
-			dri_create_image(dri2_dpy->dri_screen_render_gpu,
-			                 dri2_surf->base.Width, dri2_surf->base.Height,
-			                 PIPE_FORMAT_BGRX8888_UNORM, NULL, 0,
-			                 __DRI_IMAGE_USE_LINEAR | __DRI_IMAGE_USE_BACKBUFFER,
-			                 NULL);
-		if (!dri2_surf->back_image) {
-			_eglError(EGL_BAD_ALLOC, "genode: back image");
-			goto cleanup_window;
-		}
-	}
+	/*
+	 * A hardware driver renders into an image that is copied at swap. For a
+	 * FLIPPED window, the back end creates its render targets after the
+	 * surface (or this image if it cannot render into the buffer).
+	 */
+	if (!dri2_dpy->swrast && type != FLIPPED)
+		if (!dri2_genode_create_back_image(disp, dri2_surf))
+			goto cleanup_surf;
 
 	if (!dri2_create_drawable(dri2_dpy, config, dri2_surf, dri2_surf))
 		goto cleanup_image;
@@ -162,11 +204,8 @@ static _EGLSurface *_create_surface(_EGLDisplay *disp, _EGLConfig *conf,
 cleanup_image:
 	if (dri2_surf->back_image)
 		dri2_destroy_image(dri2_surf->back_image);
-cleanup_window:
-	if (type == PIXMAP)
-		free(window);
 cleanup_surf:
-	free(dri2_surf);
+	free(genode_surf);
 	return NULL;
 }
 
@@ -189,8 +228,8 @@ _EGLSurface *dri2_genode_create_pixmap_surface(_EGLDisplay *disp, _EGLConfig *co
 
 EGLBoolean dri2_genode_destroy_surface(_EGLDisplay *disp, _EGLSurface *surf)
 {
-	struct dri2_egl_surface  *dri2_surf = dri2_egl_surface(surf);
-	struct Genode_egl_window *window    = dri2_surf->g_win;
+	struct dri2_genode_surface *genode_surf = dri2_genode_surface(surf);
+	struct dri2_egl_surface    *dri2_surf   = dri2_egl_surface(surf);
 
 	(void)disp;
 
@@ -199,11 +238,13 @@ EGLBoolean dri2_genode_destroy_surface(_EGLDisplay *disp, _EGLSurface *surf)
 	if (dri2_surf->back_image)
 		dri2_destroy_image(dri2_surf->back_image);
 
-	if (window->type == PIXMAP)
-		free(window);
+	/* the back end closes the dma-buf after this */
+	for (unsigned i = 0; i < 2; i++)
+		if (genode_surf->half[i])
+			dri2_destroy_image(genode_surf->half[i]);
 
 	dri2_fini_surface(surf);
-	free(dri2_surf);
+	free(genode_surf);
 
 	return EGL_TRUE;
 }

@@ -31,15 +31,47 @@ typedef void *EGLNativePixmapType;
 
 enum Surface_type {
 	WINDOW,
-	PIXMAP
+	PIXMAP,
+	FLIPPED  /* 'Genode_egl_window_flipped', known to the Mesa 26 platform only */
 };
 
+/*
+ * 'type' must always be set by the application: the EGL platform of Mesa 26
+ * reads a window of type FLIPPED as 'Genode_egl_window_flipped'.
+ */
 struct Genode_egl_window
 {
 	int width;
 	int height;
 	unsigned char *addr;
 	enum Surface_type  type;
+};
+
+/*
+ * Window whose buffer holds two frames, one above the other (2 * height
+ * rows of 'stride' bytes, each frame 'width' pixels wide). The driver
+ * renders into the hidden half and calls 'flip' once the frame in 'half'
+ * (0 or 1) is complete and visible to the CPU. Passed to
+ * 'eglCreateWindowSurface' with 'type' set to 'FLIPPED'. The buffer is
+ * fixed for the life of the surface: a new buffer needs a new surface.
+ * A GPU renders into the buffer directly only if 'stride' is a multiple of
+ * 64, otherwise each frame is copied into the hidden half.
+ *
+ * The structure is read only during 'eglCreateWindowSurface', which copies
+ * it; this includes the capability that 'ds_cap' points to. Afterwards the
+ * application may free the structure. 'flip' is called with the copy, so
+ * the callback finds its owner through 'flip_arg'.
+ */
+struct Genode_egl_window_flipped
+{
+	int width;
+	int height;
+	unsigned char *addr;          /* CPU address of the whole buffer (2 * height rows) */
+	enum Surface_type type;       /* FLIPPED */
+	int stride;                   /* bytes per row of the whole buffer, >= width * 4 */
+	void *ds_cap;                 /* the buffer's dataspace capability (Genode::Dataspace_capability *) */
+	void (*flip)(struct Genode_egl_window_flipped *, int half);  /* after the frame of 'half' is complete */
+	void *flip_arg;               /* for the callback's owner */
 };
 
 typedef struct Genode_egl_window *EGLNativeWindowType;
