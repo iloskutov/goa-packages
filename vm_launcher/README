@@ -1,0 +1,55 @@
+Launcher of a VM in the VMM
+
+The component 'vm_launcher' runs a VM as its description says: it reads
+the file 'vm' of its VFS (config 'description', default /vm/vm) and runs
+in a sandbox (Genode's sandbox library) 'fs_rom' for the kernel and initrd
+files, a 'vfs_block' per disk, 'log_terminal' for the consoles, and the
+VMM of the Goa project 'vmm' with the matching config. A changed
+description restarts them all. Its RAM and caps are those of the launcher,
+so the VM's size is the one of the install.
+
+The pkg 'vmm' runs the launcher with the file system 'vm' as the VM's
+directory, like Sculpt's pkg 'vbox6' with its directory of
+'machine.vbox6' and the disks.
+
+Description:
+
+! vm | ram: 2G | cpus: 2
+! + kernel  | file: Image
+! + initrd  | file: initrd.img
+! + cmdline | value: root=/dev/vda console=hvc0
+! + disk vda | file: rootfs.ext4
+! + disk vdc | file: data.img | writeable: yes
+! + console hvc0
+! + net eth0
+! + gpu gpu0 | virgl: yes | width: 1080 | height: 2400
+! + input input0
+! + sound snd0
+! + rtc
+
+:vm: 'ram' of the guest (default 512M), 'cpus' (1), 'first_cpu' (0),
+  the host CPU of the first vCPU (the VMM's 'cpu_first'), 'cpu_type'
+  (arm,cortex-a53) and 'gic_version' (3) of the VMM.
+
+:kernel, initrd: a file of a file system, the kernel and the initrd of
+  the guest. A file is on the file system 'vm' unless 'fs' names another
+  one, which the pkg routes then (as 'images' of the pkg 'waydroid').
+
+:cmdline: the kernel's command line.
+
+:disk: a virtio-blk device of the name (vda, vdb, ...): the file, read
+  only unless 'writeable: yes'.
+
+:console, net, gpu, input, sound: a virtio device of the VMM, 'gpu' with
+  'virgl', 'width' and 'height', 'input' with 'width', 'height' and
+  'touch' (a multi-touch screen). The output of the consoles and of the
+  VMM's 'earlycon' goes to the LOG.
+
+:rtc: the PL031 clock of the VMM, from the Rtc session.
+
+The VMM gets all RAM of the launcher that the other children do not
+need (its Mesa and the GPU buffers of the guest come from it), so give
+the install more than the guest's RAM, for a guest with virgl some
+hundred MiB more. The launcher's config: 'vmm_ram' (128M) the least RAM of
+the VMM beside the guest's, 'vmm_caps' (4000), 'rom_ram' (160M) the RAM of 'fs_rom', which
+holds the kernel and the initrd.

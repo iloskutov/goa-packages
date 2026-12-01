@@ -1,0 +1,34 @@
+runtime | ram: 1G | caps: 6000 | binary: vm_launcher
++ requires
+  + vm
+  + file_system | label: vm | writeable: yes
+  + gui
+  + gpu
+  + nic
+  + rtc
+  + timer
++ content
+  + rom ld.lib.so
+  + rom vm_launcher
+  + rom sandbox.lib.so
+  + rom vfs.lib.so
+  + rom fs_rom
+  + rom vfs_block
+  + rom log_terminal
+  + rom vmm
+  + rom libc.lib.so
+  + rom libm.lib.so
+  + rom posix.lib.so
+  + rom stdcxx.lib.so
+  + rom zlib.lib.so
+  + rom vfs_jitterentropy.lib.so
+  + rom vfs_gpu.lib.so
+  + rom libdrm26.lib.so
+  + rom mesa26.lib.so
+  + rom egl26.lib.so
+  + rom virglrenderer.lib.so
++ config | description: /vm/vm
+  . the VM: the directory routed as file system 'vm', with the
+  . description 'vm' (README of the Goa project vm_launcher)
+  + vfs | + dir vm | + fs | label: vm -> /
+-

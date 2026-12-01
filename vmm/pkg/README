@@ -1,0 +1,9 @@
+A virtual machine of the VMM, as the description 'vm' in its directory says
+
+Route the file system 'vm' to the VM's directory (in Sculpt: a directory
+of the file system's route, in MüesliOS: lf depot install ... --route
+fs:vm=default_fs_rw:/vms/<name>), with the description 'vm' and the files
+it names. See the README of the Goa project vm_launcher.
+
+In MüesliOS the VM is an app of the launcher ('app'), its title that of
+the install: lf depot install ... --title <t>.

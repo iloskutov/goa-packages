@@ -1,0 +1,14 @@
+_/src/vm_launcher
+_/src/virglrenderer
+_/src/mesa26
+genodelabs/src/fs_rom
+genodelabs/src/vfs_block
+genodelabs/src/log_terminal
+genodelabs/src/sandbox
+genodelabs/src/libc
+genodelabs/src/posix
+genodelabs/src/vfs
+genodelabs/src/vfs_jitterentropy
+genodelabs/src/vfs_gpu
+genodelabs/src/stdcxx
+genodelabs/src/zlib
