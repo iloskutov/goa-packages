@@ -93,11 +93,16 @@ void Cpu_base::_handle_startup(Vcpu_state &state)
 
 	setup_state(state);
 
+	/*
+	 * vCPU 0 waits until the VM loaded the kernel and DTB, the others
+	 * for their PSCI CPU_ON (vCPU 0 on an entrypoint of its own starts
+	 * while the VM is still constructed)
+	 */
+	_cpu_ready.down();
+
 	if (cpu_id() == 0) {
 		_init_arg0 = _vm.kernel_addr();
 		_init_arg1 = _vm.dtb_addr();
-	} else {
-		_cpu_ready.down();
 	}
 
 	/*
@@ -248,7 +253,7 @@ Cpu_base::Cpu_base(Vm                    &vm,
   _vm(vm),
   _vm_session(vm_session),
   _heap(heap),
-  _vm_handler(*this, ep, *this, &Cpu_base::_handle_nothing),
+  _vm_handler(*this, ep),
   _vm_vcpu(_vm_session, heap, _vm_handler, _exit_config),
   _gic(*this, gic, bus),
   _timer(env, ep, _gic.irq(VTIMER_IRQ), *this) { }

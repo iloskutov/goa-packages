@@ -114,10 +114,17 @@ class Vmm::Cpu_base
 			});
 		}
 
+		/*
+		 * Signal of a device, handled on the device entrypoint: the device
+		 * asserts its interrupts, then the vCPU is recalled to take them.
+		 * Upstream handled it as a signal of the vCPU, on the vCPU's
+		 * entrypoint with the vCPU paused: vCPU 0 shared the entrypoint
+		 * with all devices and waited for each of their signals.
+		 */
 		template <typename T>
-		struct Signal_handler : Genode::Vcpu_handler<Signal_handler<T>>
+		struct Signal_handler : Genode::Signal_handler<Signal_handler<T>>
 		{
-			using Base = Genode::Vcpu_handler<Signal_handler<T>>;
+			using Base = Genode::Signal_handler<Signal_handler<T>>;
 
 			Cpu_base &cpu;
 			T        &obj;
@@ -125,7 +132,8 @@ class Vmm::Cpu_base
 
 			void handle()
 			{
-				cpu.handle_signal([this] (Vcpu_state &) { (obj.*member)(); });
+				(obj.*member)();
+				cpu.recall();
 			}
 
 			Signal_handler(Cpu_base           &cpu,
@@ -137,6 +145,19 @@ class Vmm::Cpu_base
 		};
 
 	protected:
+
+		/* exit of the vCPU, handled on the vCPU's own entrypoint */
+		struct Vcpu_signal_handler : Genode::Vcpu_handler<Vcpu_signal_handler>
+		{
+			using Base = Genode::Vcpu_handler<Vcpu_signal_handler>;
+
+			Cpu_base &cpu;
+
+			void handle() { cpu.handle_signal([] (Vcpu_state &) { }); }
+
+			Vcpu_signal_handler(Cpu_base &cpu, Genode::Entrypoint &ep)
+			: Base(ep, *this, &Vcpu_signal_handler::handle), cpu(cpu) {}
+		};
 
 		class System_register : protected Genode::Avl_node<System_register>
 		{
@@ -241,7 +262,7 @@ class Vmm::Cpu_base
 		Genode::Vm_connection &_vm_session;
 		Genode::Heap          &_heap;
 
-		Signal_handler<Cpu_base>           _vm_handler;
+		Vcpu_signal_handler                _vm_handler;
 		Genode::Vm_connection::Exit_config _exit_config { };
 		Genode::Vm_connection::Vcpu        _vm_vcpu;
 		Genode::Avl_tree<System_register>  _reg_tree {};
@@ -258,7 +279,6 @@ class Vmm::Cpu_base
 		Gic::Gicd_banked _gic;
 		Generic_timer    _timer;
 
-		void _handle_nothing() {}
 		void _handle_startup(Vcpu_state &state);
 		bool _handle_sys_reg(Vcpu_state &state);
 		void _handle_brk(Vcpu_state &state);
