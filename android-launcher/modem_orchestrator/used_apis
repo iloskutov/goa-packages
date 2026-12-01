@@ -5,3 +5,4 @@ _/api/libc
 _/api/sandbox
 _/api/timer_session
 _/api/android_prop
+_/api/report_session

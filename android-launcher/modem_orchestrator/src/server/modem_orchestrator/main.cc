@@ -17,6 +17,7 @@
 #include <base/attached_rom_dataspace.h>
 #include <base/heap.h>
 #include <libc/component.h>
+#include <os/reporter.h>
 #include <sandbox/sandbox.h>
 #include <timer_session/connection.h>
 #include <util/string.h>
@@ -79,6 +80,31 @@ struct Modem_orchestrator::Main : Genode::Sandbox::State_handler, Actions, Andro
 	Genode::Signal_handler<Main> reap_handler { env.ep(), *this, &Main::handle_reap };
 
 	Genode::Sandbox sandbox { env, *this };
+
+	/*
+	 * The sandbox's state with the daemons' RAM and caps as report "state",
+	 * for 'lf components'. Requested at the first report; without a route
+	 * the orchestrator runs on without it.
+	 */
+	Genode::Constructible<Genode::Expanding_reporter> state_reporter { };
+	bool state_report_denied = false;
+
+	void _report_state()
+	{
+		if (state_report_denied)
+			return;
+
+		if (!state_reporter.constructed()) {
+			try { state_reporter.construct(env, "state", "state"); }
+			catch (...) {
+				Genode::warning("modem_orchestrator: no state report");
+				state_report_denied = true;
+				return;
+			}
+		}
+		state_reporter->generate([&] (Genode::Generator &g) {
+			sandbox.generate_state_report(g); });
+	}
 
 	Timer::Connection timer_conn { env };
 	Timer::One_shot_timeout<Main> restart_timeout { timer_conn, *this, &Main::handle_timeout };
@@ -232,7 +258,10 @@ struct Modem_orchestrator::Main : Genode::Sandbox::State_handler, Actions, Andro
 		/* a template's own <route> (if any) overrides this per <start> */
 		g.node("default-route", [&] { g.node("any-service", [&] { g.node("parent"); }); });
 
-		g.node("report", [&] { g.attribute("delay_ms", 100); });
+		g.node("report", [&] {
+			g.attribute("delay_ms",   100);
+			g.attribute("child_ram",  "yes");
+			g.attribute("child_caps", "yes"); });
 
 		for (unsigned i = 0; i < rules.service_count; i++) {
 			Child const &c = children[i];
@@ -361,6 +390,8 @@ struct Modem_orchestrator::Main : Genode::Sandbox::State_handler, Actions, Andro
 	 */
 	void handle_sandbox_state() override
 	{
+		_report_state();
+
 		Genode::Generated_node(heap, 64*1024, "state", [&] (Genode::Generator &g) {
 			sandbox.generate_state_report(g); }
 		).node.with_result(
