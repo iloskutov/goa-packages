@@ -5,3 +5,4 @@ include/GLES:lib/mesa26/include/GLES/
 include/GLES2:lib/mesa26/include/GLES2/
 include/GLES3:lib/mesa26/include/GLES3/
 include/KHR:lib/mesa26/include/KHR/
+include/libdrm26:glue/include/libdrm26/

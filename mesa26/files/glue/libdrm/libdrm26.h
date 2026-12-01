@@ -17,13 +17,20 @@
  * (the stock Mesa port uses 10042..10044 for etnaviv, iris and lima the same
  * way). Descriptors the back end hands out for sync files and dma-bufs lie
  * in the range LIBDRM26_FD_FIRST..LIBDRM26_FD_LAST. Mesa's
- * 'os_dupfd_cloexec' passes all of them through unchanged (patch
+ * 'os_dupfd_cloexec' returns the same number with one more reference
+ * ('genode_drm_dup'), 'sync_merge' of two of them waits for the first and
+ * returns a duplicate of the second ('drm_sync_merge', patch
  * genode_drm.patch).
+ *
+ * Sync files are numbers of the driver's table (LIBDRM26_FD_FIRST +
+ * index, the table has 64 entries). Dma-bufs of imported dataspaces
+ * ('genode_drm_import_dataspace') start at LIBDRM26_DMA_BUF_FD_FIRST.
  */
 enum {
-	LIBDRM26_PANTHOR_FD = 10045,
-	LIBDRM26_FD_FIRST   = 10100,
-	LIBDRM26_FD_LAST    = 19999
+	LIBDRM26_PANTHOR_FD       = 10045,
+	LIBDRM26_FD_FIRST         = 10100,
+	LIBDRM26_DMA_BUF_FD_FIRST = 19000,
+	LIBDRM26_FD_LAST          = 19999
 };
 
 #ifdef __cplusplus
@@ -56,6 +63,15 @@ int   panthor_drm_poll(struct pollfd *fds, int timeout_ms);
 
 /* release a sync-file or dma-buf descriptor, no effect for the device */
 int   panthor_drm_close(int fd);
+
+/* duplicate of a descriptor: the same number with one more reference */
+int   panthor_drm_dup(int fd);
+
+/* 'lseek' on a dma-buf descriptor (size of the buffer), -1 with 'errno' */
+off_t panthor_drm_lseek(int fd, off_t offset, int whence);
+
+/* see 'genode_drm_import_dataspace' (include/libdrm26/genode_import.h) */
+int   panthor_drm_import_dataspace(void *ds_cap, unsigned long size);
 
 extern "C" {
 #endif

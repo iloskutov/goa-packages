@@ -34,6 +34,9 @@ SRC_CC := ioctl_dispatch.cc ioctl_panthor.cc
 INC_DIR += glue/libdrm
 CC_OPT := -D__GENODE__ -DHAVE_LIBDRM_ATOMIC_PRIMITIVES=1 -DHAVE_SYS_SYSCTL_H=1
 
+# libdrm26/genode_import.h, behind the libc's headers (glue/include shadows some)
+CC_OPT_ioctl_dispatch := -Iglue/include
+
 #
 # 'ioctl' calls are renamed to 'genode_ioctl' (as in the stock libdrm), so
 # that no libc plugin is needed.

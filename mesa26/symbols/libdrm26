@@ -168,6 +168,7 @@ drmOpenRender T
 drmOpen T
 drmOpenWithType T
 drm_poll T
+drm_sync_merge T
 drmPrimeFDToHandle T
 drmPrimeHandleToFD T
 drmRandomCreate T
@@ -214,5 +215,8 @@ drmUnmap T
 drmUpdateDrawableInfo T
 drmWaitVBlank T
 genode_drm_close T
+genode_drm_dup T
+genode_drm_import_dataspace T
+genode_drm_lseek T
 genode_ioctl T
 libdrm26_init_panthor T

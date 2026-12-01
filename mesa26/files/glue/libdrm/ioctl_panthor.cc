@@ -39,10 +39,12 @@
  *                 (kernel back end by name, features by version).
  *                 -> answered from 'Info': "panthor", 1.5.0 on the phone.
  *  GET_CAP        drm_get_cap, in/out. u_screen.c asks DRM_CAP_PRIME.
- *                 -> SYNCOBJ / SYNCOBJ_TIMELINE from 'Info', PRIME 0 (no
- *                 dma-buf import / export), others EINVAL.
+ *                 -> SYNCOBJ / SYNCOBJ_TIMELINE from 'Info', PRIME
+ *                 DRM_PRIME_CAP_IMPORT with a driver of protocol >= 1.3
+ *                 (imported dataspaces, see F), else 0; others EINVAL.
  *  GEM_CLOSE      drm_gem_close, in. panthor_kmod_bo_free.
- *                 -> mappings of the object are detached, Op::GEM_CLOSE.
+ *                 -> mappings of the object are detached, Op::GEM_CLOSE;
+ *                 for an imported dataspace see F.
  *  SYNCOBJ_CREATE, _DESTROY, _TRANSFER
  *                 no pointers. One syncobj per context (+ in-fence), per
  *                 fence, per shared object; a timeline syncobj per VM.
@@ -71,9 +73,8 @@
  *                 when Mesa closes it ('genode_drm_close').
  *  PRIME_HANDLE_TO_FD, PRIME_FD_TO_HANDLE
  *                 resource export / import and the implicit-sync paths of
- *                 shared objects. -> ENOSYS, the protocol has no dma-bufs.
- *                 Not reached for window surfaces of the EGL platform
- *                 "genode" (private back image).
+ *                 shared objects. -> for imported dataspaces see F, else
+ *                 ENOSYS (the protocol has no dma-bufs).
  *
  * B. panthor, on the device descriptor
  *
@@ -102,8 +103,7 @@
  *                 succeed. -> returns 0, see D.
  *  BO_SYNC        only for a driver >= 1.7. -> Op::BO_SYNC.
  *  BO_QUERY_INFO  only for a driver >= 1.7, for imported objects.
- *                 -> Op::BO_QUERY_INFO (never reached: no import without
- *                 PRIME).
+ *                 -> Op::BO_QUERY_INFO.
  *
  *  Cached buffer objects: if the session provides them ('Info::bo_cached',
  *  protocol >= 1.1), the back end reports the DRM driver version 1.7
@@ -116,15 +116,18 @@
  *
  * C. Other descriptors
  *
- *  DMA_BUF_IOCTL_{EXPORT,IMPORT}_SYNC_FILE on a dma-buf: only behind PRIME.
- *                 -> ENOSYS.
+ *  DMA_BUF_IOCTL_{EXPORT,IMPORT}_SYNC_FILE on a dma-buf: see F.
+ *                 Others on a dma-buf -> ENOSYS.
  *  poll (sync_wait) on a sync file: only behind PRIME in the driver; the
  *                 protocol has no wait on a sync-file descriptor.
- *                 -> implemented as import into a temporary syncobj + wait.
+ *                 -> implemented as import into a temporary syncobj + wait;
+ *                 the signalled sync file of F is ready at once.
+ *  lseek          on a dma-buf: see F. Others -> ESPIPE.
  *  SYNC_IOC_MERGE (sync_accumulate): Mesa calls the libc's ioctl, which
  *                 fails for these descriptors. Reached by server-side waits
  *                 on native fences only. Not routed here.
- *  close          -> Op::FD_CLOSE for sync files, nothing for the device.
+ *  close          -> Op::FD_CLOSE for sync files, nothing for the device,
+ *                 dma-bufs see F.
  *
  * D. Mappings
  *
@@ -147,6 +150,39 @@
  *  translated in '_libc_errno'. ETIME (time-out of a wait) is 62 for Mesa
  *  (src/lib/mesa26/include/errno.h). EINTR and EAGAIN make drmIoctl repeat
  *  the request, as on Linux.
+ *
+ * F. Imported dataspaces (protocol 1.3, 'genode_drm_import_dataspace')
+ *
+ *  A dataspace of the client (the buffer of a Gui window) becomes a buffer
+ *  object of the driver (import_vram + Op::BO_IMPORT) and a dma-buf
+ *  descriptor from LIBDRM26_DMA_BUF_FD_FIRST on. What Mesa does with it
+ *  (pan_kmod_bo_import, panthor_kmod_bo_import, panthor_kmod_bo_wait,
+ *  panthor_kmod_bo_attach_sync_point, panthor_kmod_bo_get_sync_point):
+ *
+ *  PRIME_FD_TO_HANDLE  -> the handle of the buffer object; Mesa holds it
+ *                 from now on.
+ *  lseek(fd, 0, SEEK_END)
+ *                 -> the size of the import. SEEK_SET 0 -> 0, others EINVAL.
+ *  PRIME_HANDLE_TO_FD of the handle, closed right after one dma-buf ioctl
+ *                 -> the SAME descriptor with one more reference. Each
+ *                 'close' drops one.
+ *  DMA_BUF_IOCTL_EXPORT_SYNC_FILE
+ *                 -> one sync file of the driver's table that is signalled
+ *                 (made once of a syncobj created signalled, kept for the
+ *                 life time of the process; its 'close' is ignored, its
+ *                 'poll' is ready at once). There is no implicit
+ *                 synchronization: the owner of the dataspace waits for the
+ *                 GPU itself (EGL platform, flip after the job finished).
+ *  DMA_BUF_IOCTL_IMPORT_SYNC_FILE
+ *                 -> accepted and ignored, for the same reason.
+ *  GEM_CLOSE of the handle, close of the descriptor
+ *                 the buffer object lives as long as Mesa holds the handle
+ *                 or a reference of the descriptor is open. Only the last
+ *                 of both issues Op::GEM_CLOSE; the driver releases the
+ *                 dataspace after the GPU unmapped it.
+ *
+ *  'map_cpu' of an imported object is refused by the driver: Mesa must
+ *  not map it (the client has the dataspace).
  */
 
 /*
@@ -456,7 +492,39 @@ struct Panthor_drm::Device
 
 	Registry<Mapping> _mappings { };
 
+	/*
+	 * Dataspaces imported as dma-bufs (F in the file header), slot i is
+	 * the descriptor LIBDRM26_DMA_BUF_FD_FIRST + i
+	 */
+	struct Dma_buf
+	{
+		bool     used;
+		uint32_t handle;       /* buffer object of the driver */
+		uint64_t size;
+		unsigned fd_refs;      /* open references of the descriptor */
+		bool     handle_held;  /* Mesa holds the handle (PRIME_FD_TO_HANDLE) */
+	};
+
+	static constexpr int MAX_DMA_BUFS = (int)MAX_IMPORTED_VRAMS;
+
+	Dma_buf _dma_bufs[MAX_DMA_BUFS] { };
+
+	/*
+	 * Protects '_dma_bufs' and '_signalled_fd'. May be held while a
+	 * message is executed ('_mutex'), never the other way round.
+	 */
+	pthread_mutex_t _dma_buf_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+	/* ids of 'import_vram', a name space of their own, never reused */
+	unsigned long _next_import_id = 1;
+
+	/* signalled sync file of DMA_BUF_IOCTL_EXPORT_SYNC_FILE, made once */
+	int _signalled_fd = -1;
+
 	Info const &_info() const { return *_info_ds->local_addr<Info>(); }
+
+	/* the driver serves Op::BO_IMPORT (protocol 1.3) */
+	bool _import_supported() const { return (_info().version & 0xffff) >= 3; }
 
 	/*
 	 * The session has the buffer-object interface of panthor 1.7: cached
@@ -709,7 +777,9 @@ struct Panthor_drm::Device
 		switch (arg.capability) {
 		case DRM_CAP_SYNCOBJ:          arg.value = _info().cap_syncobj;          return 0;
 		case DRM_CAP_SYNCOBJ_TIMELINE: arg.value = _info().cap_syncobj_timeline; return 0;
-		case DRM_CAP_PRIME:            arg.value = 0;                            return 0;
+		case DRM_CAP_PRIME:
+			arg.value = _import_supported() ? DRM_PRIME_CAP_IMPORT : 0;
+			return 0;
 		default:                                                                 break;
 		}
 		return _error(EINVAL);
@@ -727,6 +797,9 @@ struct Panthor_drm::Device
 
 	int _gem_close(drm_gem_close &arg)
 	{
+		if (_dma_buf_keeps(arg.handle))
+			return 0;
+
 		{
 			Mutex_guard guard { _mutex };
 			_detach(arg.handle);
@@ -736,8 +809,192 @@ struct Panthor_drm::Device
 
 	/* descriptor of the driver's table <-> descriptor Mesa sees */
 	static int  _to_mesa_fd(int32_t fd) { return LIBDRM26_FD_FIRST + fd; }
-	static bool _table_fd(int fd)       { return fd >= LIBDRM26_FD_FIRST && fd <= LIBDRM26_FD_LAST; }
+	static bool _table_fd(int fd)       { return fd >= LIBDRM26_FD_FIRST && fd < LIBDRM26_DMA_BUF_FD_FIRST; }
 	static int32_t _to_table_fd(int fd) { return fd - LIBDRM26_FD_FIRST; }
+
+	/*
+	 * Duplicates of sync-file descriptors: 'dup' hands out the same number,
+	 * each duplicate absorbs one 'close' before the driver closes the entry.
+	 * Protected by '_mutex'.
+	 */
+	enum { TABLE_FDS = 64 };  /* size of the driver's table */
+	unsigned _table_dups[TABLE_FDS] { };
+
+	/*
+	 * Imported dataspaces (F in the file header)
+	 */
+
+	static bool _dma_buf_fd(int fd)
+	{
+		return fd >= LIBDRM26_DMA_BUF_FD_FIRST
+		    && fd <  LIBDRM26_DMA_BUF_FD_FIRST + MAX_DMA_BUFS;
+	}
+
+	/* must be called with '_dma_buf_mutex' held */
+	Dma_buf *_dma_buf_by_fd(int fd)
+	{
+		if (!_dma_buf_fd(fd))
+			return nullptr;
+
+		Dma_buf &b = _dma_bufs[fd - LIBDRM26_DMA_BUF_FD_FIRST];
+		return (b.used && b.fd_refs) ? &b : nullptr;
+	}
+
+	/*
+	 * Must be called with '_dma_buf_mutex' held. A slot reserved by an
+	 * import in progress has neither a reference nor a handle yet.
+	 */
+	Dma_buf *_dma_buf_by_handle(uint32_t handle)
+	{
+		for (Dma_buf &b : _dma_bufs)
+			if (b.used && (b.fd_refs || b.handle_held) && b.handle == handle)
+				return &b;
+		return nullptr;
+	}
+
+	int _fd_of(Dma_buf const &b) const
+	{
+		return LIBDRM26_DMA_BUF_FD_FIRST + (int)(&b - _dma_bufs);
+	}
+
+	/**
+	 * GEM_CLOSE of Mesa: true if the object must stay in the driver
+	 * because its descriptor is still open
+	 */
+	bool _dma_buf_keeps(uint32_t handle)
+	{
+		Mutex_guard guard { _dma_buf_mutex };
+
+		Dma_buf * const b = _dma_buf_by_handle(handle);
+		if (!b)
+			return false;
+
+		b->handle_held = false;
+		if (b->fd_refs)
+			return true;
+
+		*b = { };
+		return false;
+	}
+
+	int _prime_fd_to_handle(drm_prime_handle &arg)
+	{
+		Mutex_guard guard { _dma_buf_mutex };
+
+		Dma_buf * const b = _dma_buf_by_fd(arg.fd);
+		if (!b)
+			return _error(EBADF);
+
+		b->handle_held = true;
+		arg.handle = b->handle;
+		return 0;
+	}
+
+	int _prime_handle_to_fd(drm_prime_handle &arg)
+	{
+		Mutex_guard guard { _dma_buf_mutex };
+
+		/* export of an object of Mesa: not available */
+		Dma_buf * const b = _dma_buf_by_handle(arg.handle);
+		if (!b || !b->handle_held)
+			return _error(ENOSYS);
+
+		b->fd_refs++;
+		arg.fd = _fd_of(*b);
+		return 0;
+	}
+
+	/**
+	 * Sync file that is signalled, made once (F in the file header)
+	 *
+	 * \return descriptor or -1 with 'errno' set
+	 */
+	int _signalled_sync_file()
+	{
+		Mutex_guard guard { _dma_buf_mutex };
+
+		if (_signalled_fd >= 0)
+			return _signalled_fd;
+
+		drm_syncobj_create create { };
+		create.flags = DRM_SYNCOBJ_CREATE_SIGNALED;
+		if (_simple<drm_syncobj_create, Syncobj_create>(Op::SYNCOBJ_CREATE, create))
+			return -1;
+
+		drm_syncobj_handle sync_file { };
+		sync_file.handle = create.handle;
+		sync_file.flags  = DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_EXPORT_SYNC_FILE;
+
+		int const ret         = _syncobj_handle_to_fd(sync_file);
+		int const saved_errno = errno;
+
+		drm_syncobj_destroy destroy_arg { };
+		destroy_arg.handle = create.handle;
+		(void)_simple<drm_syncobj_destroy, Syncobj_destroy>(Op::SYNCOBJ_DESTROY, destroy_arg);
+
+		if (ret) {
+			errno = saved_errno;
+			return -1;
+		}
+
+		_signalled_fd = sync_file.fd;
+		return _signalled_fd;
+	}
+
+	bool _is_signalled_fd(int fd)
+	{
+		Mutex_guard guard { _dma_buf_mutex };
+		return fd >= 0 && fd == _signalled_fd;
+	}
+
+	int _dma_buf_ioctl(int fd, unsigned long request, void *arg)
+	{
+		{
+			Mutex_guard guard { _dma_buf_mutex };
+			if (!_dma_buf_by_fd(fd))
+				return _error(EBADF);
+		}
+
+		switch (command_number(request)) {
+
+		case command_number(DMA_BUF_IOCTL_EXPORT_SYNC_FILE):
+		{
+			int const sync_fd = _signalled_sync_file();
+			if (sync_fd < 0)
+				return -1;
+
+			((dma_buf_export_sync_file *)arg)->fd = sync_fd;
+			return 0;
+		}
+
+		case command_number(DMA_BUF_IOCTL_IMPORT_SYNC_FILE):
+			/* no implicit synchronization, the descriptor stays the caller's */
+			return 0;
+
+		default:
+			return _error(ENOSYS);
+		}
+	}
+
+	int _dma_buf_close(int fd)
+	{
+		drm_gem_close arg { };
+		{
+			Mutex_guard guard { _dma_buf_mutex };
+
+			Dma_buf * const b = _dma_buf_by_fd(fd);
+			if (!b)
+				return _error(EBADF);
+
+			b->fd_refs--;
+			if (b->fd_refs || b->handle_held)
+				return 0;
+
+			arg.handle = b->handle;
+			*b = { };
+		}
+		return _simple<drm_gem_close, Gem_close>(Op::GEM_CLOSE, arg);
+	}
 
 	/*
 	 * libdrm's 'drm_syncobj_handle' (2.4.120) has no 'point' member yet, the
@@ -1231,8 +1488,13 @@ struct Panthor_drm::Device
 			return _syncobj_timeline_array(Op::SYNCOBJ_TIMELINE_SIGNAL,
 			                               *(drm_syncobj_timeline_array *)arg, false);
 
+		case command_number(DRM_IOCTL_PRIME_FD_TO_HANDLE):
+			return _prime_fd_to_handle(*(drm_prime_handle *)arg);
+
+		case command_number(DRM_IOCTL_PRIME_HANDLE_TO_FD):
+			return _prime_handle_to_fd(*(drm_prime_handle *)arg);
+
 		default:
-			/* PRIME and everything else */
 			return _error(ENOSYS);
 		}
 	}
@@ -1258,7 +1520,9 @@ struct Panthor_drm::Device
 
 		int ret = -1;
 
-		if (fd != LIBDRM26_PANTHOR_FD || IOCGROUP(request) != DRM_IOCTL_BASE) {
+		if (IOCGROUP(request) == DMA_BUF_BASE && _dma_buf_fd(fd)) {
+			ret = _dma_buf_ioctl(fd, request, arg);
+		} else if (fd != LIBDRM26_PANTHOR_FD || IOCGROUP(request) != DRM_IOCTL_BASE) {
 			/* dma-buf and sync-file ioctls on descriptors of the table */
 			errno = ENOSYS;
 		} else {
@@ -1397,6 +1661,11 @@ struct Panthor_drm::Device
 	{
 		pfd.revents = 0;
 
+		if (_is_signalled_fd(pfd.fd)) {
+			pfd.revents = POLLIN;
+			return 1;
+		}
+
 		if (!_table_fd(pfd.fd)) {
 			pfd.revents = POLLNVAL;
 			return 1;
@@ -1448,17 +1717,157 @@ struct Panthor_drm::Device
 
 	int close(int fd)
 	{
+		if (_dma_buf_fd(fd))
+			return _dma_buf_close(fd);
+
+		/* stays for the life time of the process, see '_signalled_sync_file' */
+		if (_is_signalled_fd(fd))
+			return 0;
+
 		/* the session stays open for the life time of the process */
 		if (!_table_fd(fd))
 			return 0;
 
 		Mutex_guard guard { _mutex };
 
+		int32_t const table_fd = _to_table_fd(fd);
+		if (table_fd < TABLE_FDS && _table_dups[table_fd]) {
+			_table_dups[table_fd]--;
+			return 0;
+		}
+
 		Message msg = _message(Op::FD_CLOSE);
 		Fd_close &p = msg.payload<Fd_close>();
-		p.fd = _to_table_fd(fd);
+		p.fd = table_fd;
 
 		return _result(_execute(msg));
+	}
+
+	int dup(int fd)
+	{
+		if (_dma_buf_fd(fd)) {
+			Mutex_guard guard { _dma_buf_mutex };
+
+			Dma_buf * const b = _dma_buf_by_fd(fd);
+			if (!b)
+				return _error(EBADF);
+
+			b->fd_refs++;
+			return fd;
+		}
+
+		/* the device and the signalled sync file are never closed */
+		if (_is_signalled_fd(fd) || !_table_fd(fd))
+			return fd;
+
+		int32_t const table_fd = _to_table_fd(fd);
+		if (table_fd >= TABLE_FDS)
+			return _error(EBADF);
+
+		Mutex_guard guard { _mutex };
+		_table_dups[table_fd]++;
+		return fd;
+	}
+
+	off_t lseek(int fd, off_t offset, int whence)
+	{
+		if (!_dma_buf_fd(fd))
+			return _error(ESPIPE);
+
+		Mutex_guard guard { _dma_buf_mutex };
+
+		Dma_buf const * const b = _dma_buf_by_fd(fd);
+		if (!b)
+			return _error(EBADF);
+
+		/* what a dma-buf of Linux supports */
+		if (offset == 0 && whence == SEEK_END) return (off_t)b->size;
+		if (offset == 0 && whence == SEEK_SET) return 0;
+
+		return _error(EINVAL);
+	}
+
+	/**
+	 * Import a dataspace as buffer object and dma-buf (F in the file header)
+	 */
+	int import_dataspace(void *ds_cap, unsigned long size)
+	{
+		if (!_import_supported()) {
+			error("libdrm26: the panthor driver cannot import dataspaces "
+			      "(protocol ", Hex(_info().version), ", 1.3 needed)");
+			return _error(ENOSYS);
+		}
+
+		Dataspace_capability const ds = ds_cap
+			? *(Dataspace_capability const *)ds_cap : Dataspace_capability();
+
+		if (!ds.valid())
+			return _error(EINVAL);
+
+		/* reserve a descriptor */
+		Dma_buf *slot = nullptr;
+		{
+			Mutex_guard guard { _dma_buf_mutex };
+
+			for (Dma_buf &b : _dma_bufs)
+				if (!slot && !b.used) {
+					slot = &b;
+					b = { .used = true, .handle = 0, .size = 0,
+					      .fd_refs = 0, .handle_held = false };
+				}
+		}
+		if (!slot) {
+			error("libdrm26: more than ", (unsigned)MAX_DMA_BUFS, " imported dataspaces");
+			return _error(EMFILE);
+		}
+
+		int32_t  err    = 0;
+		uint32_t handle = 0;
+		{
+			Mutex_guard guard { _mutex };
+
+			Gpu::Vram_id const id { .value = _next_import_id++ };
+
+			try { _gpu->import_vram(Genode::reinterpret_cap_cast<Gpu::Vram>(ds), id); }
+			catch (Gpu::Session::Conflicting_id) { err = LX_EINVAL; }
+			catch (Gpu::Session::Invalid_state)  { err = LX_EINVAL; }
+			catch (Genode::Out_of_ram)           { err = LX_ENOMEM; }
+			catch (Genode::Out_of_caps)          { err = LX_ENOMEM; }
+
+			if (!err) {
+				Message msg = _message(Op::BO_IMPORT);
+				Bo_import &p = msg.payload<Bo_import>();
+
+				p.vram_id = (uint32_t)id.value;
+				p.size    = size;
+
+				err = _execute(msg);
+				if (!err)
+					handle = p.handle;
+			}
+		}
+
+		{
+			Mutex_guard guard { _dma_buf_mutex };
+
+			if (err)
+				*slot = { };
+			else
+				*slot = { .used = true, .handle = handle, .size = size,
+				          .fd_refs = 1, .handle_held = false };
+		}
+
+		if (err) {
+			error("libdrm26: import of a dataspace of ", Hex(size),
+			      " bytes failed, Linux errno ", err);
+			return _result(err);
+		}
+
+		if (verbose)
+			log("libdrm26: dataspace of ", Hex(size), " bytes imported as "
+			    "buffer object ", handle, ", dma-buf ", _fd_of(*slot));
+
+		return _fd_of(*slot);
 	}
 };
 
@@ -1545,3 +1954,33 @@ int panthor_drm_close(int fd)
 
 	return _device->close(fd);
 }
+
+
+int panthor_drm_dup(int fd)
+{
+	if (!_device_ok())
+		return fd;
+
+	return _device->dup(fd);
+}
+
+
+off_t panthor_drm_lseek(int fd, off_t offset, int whence)
+{
+	if (!_device_ok()) {
+		errno = ENODEV;
+		return -1;
+	}
+	return _device->lseek(fd, offset, whence);
+}
+
+
+int panthor_drm_import_dataspace(void *ds_cap, unsigned long size)
+{
+	if (!_device_ok()) {
+		errno = ENODEV;
+		return -1;
+	}
+	return _device->import_dataspace(ds_cap, size);
+}
+

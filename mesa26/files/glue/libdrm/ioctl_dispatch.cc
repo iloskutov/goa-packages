@@ -7,8 +7,8 @@
  * second Mesa: libdrm's 'ioctl' calls arrive here as 'genode_ioctl', Mesa's
  * 'os_mmap', 'os_munmap' and 'sync_wait' as 'drm_mmap', 'drm_munmap' and
  * 'drm_poll' (patch genode_drm.patch), and the
- * 'close' calls of the panfrost driver as 'genode_drm_close' (renamed by the
- * build, mk/panfrost26-common.inc).
+ * 'close' and 'lseek' calls of the panfrost driver as 'genode_drm_close' and
+ * 'genode_drm_lseek' (renamed by the build, mk/panfrost26-common.inc).
  *
  * The file descriptor of the GPU device is not a libc descriptor but the
  * constant 'LIBDRM26_PANTHOR_FD' (libdrm26.h). Everything that does not
@@ -21,6 +21,7 @@
 
 /* Genode includes */
 #include <base/log.h>
+#include <libdrm26/genode_import.h>
 
 /* local includes */
 #include "libdrm26.h"
@@ -111,4 +112,59 @@ extern "C" int genode_drm_close(int fd)
 		return panthor_drm_close(fd);
 
 	return close(fd);
+}
+
+
+/**
+ * Duplicate a descriptor of the back end (Mesa's 'os_dupfd_cloexec')
+ */
+extern "C" int genode_drm_dup(int fd)
+{
+	if (_panthor_initialized && panthor_drm_owns_fd(fd))
+		return panthor_drm_dup(fd);
+
+	return fd;
+}
+
+
+/**
+ * Merge two sync files (Mesa's 'sync_merge')
+ *
+ * The driver has no merged sync file: wait for the first, keep the second.
+ */
+extern "C" int drm_sync_merge(int fd1, int fd2)
+{
+	struct pollfd pfd { };
+	pfd.fd     = fd1;
+	pfd.events = POLLIN;
+
+	if (drm_poll(&pfd, 1, -1) < 0)
+		return -1;
+
+	return genode_drm_dup(fd2);
+}
+
+
+/**
+ * File position of a descriptor ('lseek' of the panfrost driver)
+ */
+extern "C" off_t genode_drm_lseek(int fd, off_t offset, int whence)
+{
+	if (_panthor_initialized && panthor_drm_owns_fd(fd))
+		return panthor_drm_lseek(fd, offset, whence);
+
+	return lseek(fd, offset, whence);
+}
+
+
+/**
+ * Import a dataspace as dma-buf (include/libdrm26/genode_import.h)
+ */
+extern "C" int genode_drm_import_dataspace(void *ds_cap, unsigned long size)
+{
+	if (!_panthor_initialized) {
+		errno = ENODEV;
+		return -1;
+	}
+	return panthor_drm_import_dataspace(ds_cap, size);
 }
