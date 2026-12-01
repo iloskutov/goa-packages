@@ -13,6 +13,7 @@
  */
 
 #include <cpu/cache.h>
+#include <cpu_thread/client.h>
 
 #include <fdt.h>
 #include <vm.h>
@@ -31,11 +32,17 @@ static constexpr Genode::Align AT_2MB = { .log2 = 21 };
 
 Genode::Entrypoint & Vm::Cpu_entry::ep(unsigned i, Vm &vm)
 {
-	if (i == 0)
-		return vm._env.ep();
+	/* a vCPU runs on the CPU its entrypoint has when the vCPU is created */
+	Affinity::Location const location =
+		vm._env.cpu().affinity_space().location_of_index(vm._config.cpu_first() + i);
 
-	_ep.construct(vm._env, STACK_SIZE, "vcpu ep",
-	              vm._env.cpu().affinity_space().location_of_index(i));
+	if (i == 0) {
+		if (vm._config.cpu_first())
+			Cpu_thread_client(Thread::myself()->cap()).affinity(location);
+		return vm._env.ep();
+	}
+
+	_ep.construct(vm._env, STACK_SIZE, "vcpu ep", location);
 	return *_ep;
 }
 

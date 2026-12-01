@@ -129,6 +129,7 @@ class Vmm::Config
 		Name          _initrd_name {   };
 		size_t        _ram_size    { 0 };
 		unsigned      _cpu_count   { 0 };
+		unsigned      _cpu_first   { 0 };
 		Name          _cpu_type    {   };
 		unsigned      _gic_version { 0 };
 		bool          _rtc         { false };
@@ -153,6 +154,7 @@ class Vmm::Config
 
 		size_t    ram_size()    const { return _ram_size;    }
 		unsigned  cpu_count()   const { return _cpu_count;   }
+		unsigned  cpu_first()   const { return _cpu_first;   }
 		unsigned  gic_version() const { return _gic_version; }
 		bool      rtc()         const { return _rtc;         }
 

@@ -27,6 +27,8 @@ Differences to upstream:
   pointer, BTN_TOUCH is its left button; with 'touch: yes' it is a
   multi-touch screen (evdev protocol B, INPUT_PROP_DIRECT) of the GUI's
   touch points;
+- 'cpu_first' places the vCPUs on the host CPUs from that index on
+  (upstream from CPU 0);
 - a block device answers GET_ID with its name and completes any other
   request it does not know as UNSUPPORTED (upstream left it pending, udev
   waited forever);

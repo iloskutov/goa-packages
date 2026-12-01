@@ -50,6 +50,7 @@ void Vmm::Config::update(Node const &node)
 	_initrd_name = node.attribute_value("initrd_rom",  Name());
 	_ram_size    = node.attribute_value("ram_size",    Number_of_bytes());
 	_cpu_count   = node.attribute_value("cpu_count",   0U);
+	_cpu_first   = node.attribute_value("cpu_first",   0U);
 	_cpu_type    = node.attribute_value("cpu_type",    Name("arm,cortex-a15"));
 	_gic_version = node.attribute_value("gic_version", 2U);
 	_rtc         = node.attribute_value("rtc",         false);
