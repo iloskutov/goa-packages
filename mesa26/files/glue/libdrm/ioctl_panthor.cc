@@ -130,8 +130,11 @@
  *
  *  offset of BO_MMAP_OFFSET: 'Gpu::Session::map_cpu(handle)', the dataspace
  *                 is attached and stays attached until the object is closed
- *                 (munmap only drops a use count). The memory is uncached
- *                 unless the object was created with WB_MMAP.
+ *                 (munmap only drops a use count). At a driver of protocol
+ *                 1.2 the dataspace holds several objects: only the
+ *                 object's range is attached, at the offset of
+ *                 Op::BO_MMAP_OFFSET. The memory is uncached unless the
+ *                 object was created with WB_MMAP.
  *  DRM_PANTHOR_USER_FLUSH_ID_MMIO_OFFSET, one page: the LATEST_FLUSH_ID
  *                 register, mandatory at device creation. The driver cannot
  *                 hand the page out. -> a private zeroed page: Mesa reads 0
@@ -215,6 +218,9 @@ namespace Panthor_drm {
 
 	/* one log line per request, set by the environment variable LIBDRM26_VERBOSE */
 	static bool verbose = false;
+
+	/* forward the labels of buffer objects (LIBDRM26_BO_LABELS) */
+	static bool _bo_labels = false;
 
 	/*
 	 * Counters of what a client asks for, one log line every 5 seconds
@@ -413,8 +419,12 @@ struct Panthor_drm::Device
 	 */
 	struct Mapping : Registry<Mapping>::Element
 	{
-		uint32_t const     handle;
-		Attached_dataspace ds;
+		using Local_rm = Genode::Local::Constrained_region_map;
+
+		uint32_t const   handle;
+		Local_rm::Result attached;
+		void            *ptr  = nullptr;   /* nullptr: attach failed */
+		size_t           size = 0;
 
 		/*
 		 * A buffer object stays attached until it is closed: Mesa maps
@@ -425,12 +435,23 @@ struct Panthor_drm::Device
 		 */
 		unsigned users = 1;
 
-		Mapping(Registry<Mapping> &registry, Genode::Local::Constrained_region_map &rm,
-		        uint32_t handle,
-		        Dataspace_capability cap)
+		/*
+		 * 'offset' and 'size' select the object in the dataspace (protocol
+		 * 1.2, Op::BO_MMAP_OFFSET), size 0 the whole dataspace
+		 */
+		Mapping(Registry<Mapping> &registry, Local_rm &rm, uint32_t handle,
+		        Dataspace_capability cap, size_t offset, size_t size)
 		:
-			Registry<Mapping>::Element(registry, *this), handle(handle), ds(rm, cap)
-		{ }
+			Registry<Mapping>::Element(registry, *this), handle(handle),
+			attached(rm.attach(cap, { .size = size, .offset = offset,
+			                          .use_at = false, .at = 0,
+			                          .executable = false, .writeable = true }))
+		{
+			attached.with_result(
+				[&] (Local_rm::Attachment const &a) {
+					ptr = a.ptr; this->size = a.num_bytes; },
+				[&] (Local_rm::Error) { });
+		}
 	};
 
 	Registry<Mapping> _mappings { };
@@ -466,6 +487,7 @@ struct Panthor_drm::Device
 	Device(Env &env) : _env(env)
 	{
 		verbose = getenv("LIBDRM26_VERBOSE") != nullptr;
+		_bo_labels = getenv("LIBDRM26_BO_LABELS") != nullptr;
 		stats.enabled = getenv("LIBDRM26_STATS") != nullptr;
 
 		try {
@@ -1132,6 +1154,14 @@ struct Panthor_drm::Device
 				Op::TILER_HEAP_DESTROY, *(drm_panthor_tiler_heap_destroy *)arg);
 
 		case DRM_PANTHOR_BO_SET_LABEL:
+			/*
+			 * Mesa names its objects for the kernel's debugfs, about ten
+			 * times per frame. Each label was a round trip to the GPU
+			 * driver (80 us on the Pixel 7, up to a quarter of a frame's
+			 * time) for a name nobody reads: forwarded only with the
+			 * environment variable LIBDRM26_BO_LABELS.
+			 */
+			if (!_bo_labels) return 0;
 			return _bo_set_label(*(drm_panthor_bo_set_label *)arg);
 
 		case DRM_PANTHOR_SET_USER_MMIO_OFFSET:
@@ -1275,9 +1305,9 @@ struct Panthor_drm::Device
 		/* attached already: hand out the same address */
 		void *known = nullptr;
 		_mappings.for_each([&] (Mapping &mapping) {
-			if (!known && mapping.handle == handle && mapping.ds.size() >= length) {
+			if (!known && mapping.handle == handle && mapping.size >= length) {
 				mapping.users++;
-				known = mapping.ds.local_addr<void>();
+				known = mapping.ptr;
 			}
 		});
 		if (known) {
@@ -1297,17 +1327,42 @@ struct Panthor_drm::Device
 			return MAP_FAILED;
 		}
 
-		try {
-			Mapping &mapping = *new (_heap) Mapping(_mappings, _env.rm(), handle, cap);
+		/* the object's range of a dataspace of several objects */
+		size_t ds_offset = 0, ds_size = 0;
+		if ((_info().version & 0xffff) >= 2) {
+			Message msg = _message(Op::BO_MMAP_OFFSET);
+			Bo_mmap_offset &arg = msg.payload<Bo_mmap_offset>();
+			arg = Bo_mmap_offset { .handle = handle, .pad = 0, .offset = 0 };
 
-			if (mapping.ds.size() < length) {
+			int32_t const err = _execute(msg);
+			if (err) {
+				error("libdrm26: BO_MMAP_OFFSET of buffer object ", handle,
+				      " failed (", err, ")");
+				errno = EINVAL;
+				return MAP_FAILED;
+			}
+			ds_offset = (size_t)arg.offset;
+			ds_size   = (length + 0xfff) & ~(size_t)0xfff;
+		}
+
+		try {
+			Mapping &mapping = *new (_heap) Mapping(_mappings, _env.rm(), handle,
+			                                        cap, ds_offset, ds_size);
+			if (!mapping.ptr) {
+				error("libdrm26: could not attach buffer object ", handle);
+				destroy(_heap, &mapping);
+				errno = ENOMEM;
+				return MAP_FAILED;
+			}
+
+			if (mapping.size < length) {
 				error("libdrm26: buffer object ", handle, " is smaller (",
-				      mapping.ds.size(), ") than its mapping (", length, ")");
+				      mapping.size, ") than its mapping (", length, ")");
 				destroy(_heap, &mapping);
 				errno = EINVAL;
 				return MAP_FAILED;
 			}
-			return mapping.ds.local_addr<void>();
+			return mapping.ptr;
 		}
 		catch (...) {
 			error("libdrm26: could not attach buffer object ", handle);
@@ -1326,7 +1381,7 @@ struct Panthor_drm::Device
 
 		bool found = false;
 		_mappings.for_each([&] (Mapping &mapping) {
-			if (!found && mapping.ds.local_addr<void>() == addr) {
+			if (!found && mapping.ptr == addr) {
 				if (mapping.users)
 					mapping.users--;
 				found = true;
