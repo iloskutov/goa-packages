@@ -130,7 +130,14 @@ struct Faenschterli_keyboard::Main : Lvgl_genode::Window::Ui
 		lv_obj_set_style_pad_row(_keyboard, 10, 0);
 		lv_obj_set_style_pad_column(_keyboard, 10, 0);
 
+		/*
+		 * Ours before LVGL's own handler, which switches the layout ("1#",
+		 * "abc", "ABC"): the key's text is read before the switch, not the
+		 * text at the same place of the new layout (a "1" sent with "1#")
+		 */
+		lv_obj_remove_event_cb(_keyboard, lv_keyboard_def_event_cb);
 		lv_obj_add_event_cb(_keyboard, _value_changed, LV_EVENT_VALUE_CHANGED, this);
+		lv_obj_add_event_cb(_keyboard, lv_keyboard_def_event_cb, LV_EVENT_VALUE_CHANGED, nullptr);
 		lv_obj_add_event_cb(_keyboard, _released,      LV_EVENT_RELEASED,      this);
 	}
 
