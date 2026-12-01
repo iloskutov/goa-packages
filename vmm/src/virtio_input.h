@@ -16,6 +16,7 @@
 
 #include <input/event.h>
 #include <input_session/client.h>
+#include <gui_session/gui_session.h>
 #include <virtio_device.h>
 
 namespace Vmm {
@@ -40,10 +41,18 @@ namespace Linux_evdev
 	};
 
 	enum Absolute {
-		ABS_X           = 0,
-		ABS_Y           = 1,
-		EV_ABS_FEATURES = (1U << ABS_X) | (1U << ABS_Y)
+		ABS_X              = 0,
+		ABS_Y              = 1,
+		ABS_MT_SLOT        = 0x2f,
+		ABS_MT_POSITION_X  = 0x35,
+		ABS_MT_POSITION_Y  = 0x36,
+		ABS_MT_TRACKING_ID = 0x39,
+		EV_ABS_FEATURES    = (1U << ABS_X) | (1U << ABS_Y)
 	};
+
+	enum Property { INPUT_PROP_DIRECT = 1 };
+
+	enum Key { BTN_TOUCH = 0x14a };
 };
 
 
@@ -58,12 +67,71 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 		Input::Event const * const _events   {
 			_input_ds.local_addr<Input::Event>() };
 
-		enum State { READY, IN_MOTION, SYNC };
-
-		State    _state      { READY };
 		unsigned _num_events { 0U    };
 		unsigned _idx_events { 0U    };
-		int      _motion_y   { -1    };
+
+		/* evdev events of one Genode event, until the guest took them */
+		struct Evdev_event { uint16_t type, code; int32_t value; };
+
+		enum { MAX_PENDING = 16 };
+
+		Evdev_event _pending[MAX_PENDING] { };
+		unsigned    _pending_head  { 0 };
+		unsigned    _pending_count { 0 };
+
+		void _queue_event(uint16_t type, uint16_t code, int32_t value)
+		{
+			if (_pending_count == MAX_PENDING)
+				return;
+			_pending[(_pending_head + _pending_count++) % MAX_PENDING] =
+				{ type, code, value };
+		}
+
+		/*
+		 * With 'touch', the device is a multi-touch screen (evdev protocol
+		 * B, INPUT_PROP_DIRECT) of the GUI's touch points; else a tablet
+		 * whose pointer a touch moves.
+		 */
+		bool const _touch;
+
+		enum { SLOTS = 10 };
+
+		bool     _contact[SLOTS] { };
+		unsigned _contacts       { 0 };
+		int      _tracking_id    { 0 };
+
+		/*
+		 * Range of the absolute axes: the configured size, or a fixed one
+		 * that the positions in the GUI window are scaled to, because the
+		 * window's size is known and may change after the guest read the
+		 * range
+		 */
+		enum { ABS_RANGE = 32768 };
+
+		Gui::Connection &_gui;
+		Gui::Area const  _configured;
+		Gui::Area const  _area { _configured.valid() ? _configured
+		                                             : Gui::Area(ABS_RANGE, ABS_RANGE) };
+		Gui::Area        _window { _area };
+
+		void _update_window()
+		{
+			if (_configured.valid())
+				return;
+
+			_gui.window().with_result(
+				[&] (Gui::Rect rect) { if (rect.valid()) _window = rect.area; },
+				[&] (Gui::Undefined) { });
+		}
+
+		int _scaled(int v, unsigned window, unsigned range) const
+		{
+			if (window == range)
+				return v;
+
+			long const scaled = (long)v * range / window;
+			return (int)Genode::max(0L, Genode::min(scaled, (long)range - 1));
+		}
 
 		Cpu::Signal_handler<Virtio_input_device> _handler;
 
@@ -124,12 +192,12 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 				case ID_NAME:    return (uint8_t)(_name.length()   - 1);
 				case ID_SERIAL:  return (uint8_t)(_serial.length() - 1);
 				case ID_DEVIDS:  return (uint8_t)(_dev_id.length() - 1);
-				case PROP_BITS:  return 0; /* Unsupported */
+				case PROP_BITS:  return dev._touch ? 1 : 0;
 				case EV_BITS:
 					switch (_sub_select) {
-					case EV_KEY: return 36;
-					case EV_REL: return 2;
-					case EV_ABS: return 1;
+					case EV_KEY: return dev._touch ? 42 : 36;
+					case EV_REL: return dev._touch ? 0 : 2;
+					case EV_ABS: return dev._touch ? 8 : 1;
 					case EV_REP: return 1;
 					default:     return 0; /* Unsupported */
 					};
@@ -154,18 +222,48 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 				case ID_DEVIDS:
 					return (off < (_dev_id.length()-1)) ? _dev_id.string()[off]
 					                                    : 0;
+				case PROP_BITS:
+					return (off == 0) ? 1u << INPUT_PROP_DIRECT : 0;
 				case EV_BITS:
+					if (!dev._touch)
+						switch (_sub_select) {
+						case EV_ABS: return EV_ABS_FEATURES;
+						case EV_REL: return EV_REL_FEATURES;
+						case EV_KEY: return 0xffffffff;
+						default: return 0;
+						};
+
+					/*
+					 * A touchscreen with the keys of a keyboard: no
+					 * buttons of a mouse or pen, which would make it a
+					 * pointer or tablet for the guest
+					 */
 					switch (_sub_select) {
-					case EV_ABS: return EV_ABS_FEATURES;
-					case EV_REL: return EV_REL_FEATURES;
-					case EV_KEY: return 0xffffffff;
+					case EV_ABS:
+						{
+							uint64_t const bits = (1ULL << ABS_X)
+							                    | (1ULL << ABS_Y)
+							                    | (1ULL << ABS_MT_SLOT)
+							                    | (1ULL << ABS_MT_POSITION_X)
+							                    | (1ULL << ABS_MT_POSITION_Y)
+							                    | (1ULL << ABS_MT_TRACKING_ID);
+							return (off < 8) ? (bits >> (off*8)) & 0xff : 0;
+						}
+					case EV_KEY:
+						if (off < 32) return 0xff;
+						return (off == BTN_TOUCH / 8) ? 1u << (BTN_TOUCH % 8) : 0;
 					default: return 0;
 					};
 				case ABS_INFO:
+					if (off != 4) return 0;
 					switch (_sub_select) {
-					case ABS_X: return (off == 4) ? 1920 : 0;
-					case ABS_Y: return (off == 4) ? 1050 : 0;
-					default:    return 0;
+					case ABS_X:              return dev._area.w - 1;
+					case ABS_Y:              return dev._area.h - 1;
+					case ABS_MT_POSITION_X:  return dev._area.w - 1;
+					case ABS_MT_POSITION_Y:  return dev._area.h - 1;
+					case ABS_MT_SLOT:        return SLOTS - 1;
+					case ABS_MT_TRACKING_ID: return 0xffff;
+					default:                 return 0;
 					};
 				default: break;
 				};
@@ -206,6 +304,79 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 				dev(device) { }
 		} _config_area{ *this };
 
+		/* the evdev events of a Genode event, to '_pending' */
+		void _translate(Input::Event const &event)
+		{
+			using namespace Linux_evdev;
+
+			auto sync = [&] { _queue_event(EV_SYNC, 0, 0); };
+
+			auto key = [&] (Input::Keycode key, bool press) {
+
+				/* the touchscreen reports contacts by itself */
+				if (_touch && key == Input::BTN_TOUCH)
+					return;
+
+				if (!_touch && key == Input::BTN_TOUCH)
+					key = Input::BTN_LEFT;
+
+				_queue_event(EV_KEY, (uint16_t)key, press);
+				sync();
+			};
+
+			event.handle_press([&] (Input::Keycode k, Genode::Codepoint) {
+				key(k, true); });
+			event.handle_release([&] (Input::Keycode k) {
+				key(k, false); });
+
+			auto position = [&] (uint16_t code_x, uint16_t code_y, int x, int y) {
+				_queue_event(EV_ABS, code_x, _scaled(x, _window.w, _area.w));
+				_queue_event(EV_ABS, code_y, _scaled(y, _window.h, _area.h));
+			};
+
+			if (!_touch) {
+				event.handle_absolute_motion([&] (int x, int y) {
+					position(ABS_X, ABS_Y, x, y); sync(); });
+				event.handle_touch([&] (Input::Touch_id, float x, float y) {
+					position(ABS_X, ABS_Y, int(x), int(y)); sync(); });
+				return;
+			}
+
+			event.handle_touch([&] (Input::Touch_id id, float x, float y) {
+
+				unsigned const slot = id.value % SLOTS;
+				bool const begin = !_contact[slot];
+
+				_queue_event(EV_ABS, ABS_MT_SLOT, (int32_t)slot);
+				if (begin) {
+					_contact[slot] = true;
+					_contacts++;
+					_queue_event(EV_ABS, ABS_MT_TRACKING_ID, _tracking_id);
+					_tracking_id = (_tracking_id + 1) & 0xffff;
+				}
+				position(ABS_MT_POSITION_X, ABS_MT_POSITION_Y, int(x), int(y));
+				if (begin && _contacts == 1)
+					_queue_event(EV_KEY, BTN_TOUCH, 1);
+				position(ABS_X, ABS_Y, int(x), int(y));
+				sync();
+			});
+
+			event.handle_touch_release([&] (Input::Touch_id id) {
+
+				unsigned const slot = id.value % SLOTS;
+				if (!_contact[slot])
+					return;
+
+				_contact[slot] = false;
+				_contacts--;
+				_queue_event(EV_ABS, ABS_MT_SLOT, (int32_t)slot);
+				_queue_event(EV_ABS, ABS_MT_TRACKING_ID, -1);
+				if (_contacts == 0)
+					_queue_event(EV_KEY, BTN_TOUCH, 0);
+				sync();
+			});
+		}
+
 		void _handle_input()
 		{
 			if (!_queue[0].constructed())
@@ -217,60 +388,41 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 					return 0UL;
 				}
 
+				/* translate Genode events until one gave evdev events */
+				while (!_pending_count) {
+
+					if (_num_events == _idx_events) {
+						_num_events = _input.flush();
+						_idx_events = 0;
+					}
+
+					if (_num_events == _idx_events)
+						return 0UL;
+
+					Input::Event const event = _events[_idx_events++];
+					if (event.valid())
+						_translate(event);
+				}
+
+				Evdev_event const e = _pending[_pending_head];
+				_pending_head = (_pending_head + 1) % MAX_PENDING;
+				_pending_count--;
+
 				Virtio_input_event vie(data);
-
-				if (_state == IN_MOTION) {
-					vie.write<Virtio_input_event::Type>(Linux_evdev::EV_ABS);
-					vie.write<Virtio_input_event::Code>(Linux_evdev::ABS_Y);
-					vie.write<Virtio_input_event::Value>(_motion_y);
-					_state = SYNC;
-					return data.num_bytes;
-				}
-
-				if (_state == SYNC) {
-					vie.write<Virtio_input_event::Type>(Linux_evdev::EV_SYNC);
-					vie.write<Virtio_input_event::Code>(0);
-					vie.write<Virtio_input_event::Value>(0);
-					_state = READY;
-					return data.num_bytes;
-				}
-
-				if (_num_events == _idx_events) {
-					_num_events = _input.flush();
-					_idx_events = 0;
-				}
-
-				while (_idx_events < _num_events &&
-				       !_events[_idx_events].valid())
-					_idx_events++;
-
-				if (_num_events == _idx_events)
-					return 0UL;
-
-				Input::Event const event = _events[_idx_events++];
-
-				auto press = [&] (Input::Keycode key, bool press) {
-					vie.write<Virtio_input_event::Type>(Linux_evdev::EV_KEY);
-					vie.write<Virtio_input_event::Code>(key);
-					vie.write<Virtio_input_event::Value>(press);
-					_state = SYNC;
-				};
-				event.handle_press([&] (Input::Keycode key, Genode::Codepoint) {
-					press(key, true); });
-				event.handle_release([&] (Input::Keycode key) {
-					press(key, false); });
-				event.handle_absolute_motion([&] (int x, int y)
-				{
-					vie.write<Virtio_input_event::Type>(Linux_evdev::EV_ABS);
-					vie.write<Virtio_input_event::Code>(Linux_evdev::ABS_X);
-					vie.write<Virtio_input_event::Value>(x);
-					_motion_y = y;
-					_state = IN_MOTION;
-				});
+				vie.write<Virtio_input_event::Type>(e.type);
+				vie.write<Virtio_input_event::Code>(e.code);
+				vie.write<Virtio_input_event::Value>((uint32_t)e.value);
 				return data.num_bytes;
 			});
 
 			if (irq) _buffer_notification();
+		}
+
+		/* entrypoint context, the only one that talks to the GUI server */
+		void _handle_input_signal()
+		{
+			_update_window();
+			_handle_input();
 		}
 
 		void _notify(unsigned idx) override
@@ -302,12 +454,15 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 		                    Virtio_device_list    &list,
 		                    Env                   &env,
 		                    Heap                  &heap,
-		                    Input::Session_client &input)
+		                    Gui::Connection       &gui,
+		                    Gui::Area              area,
+		                    bool                   touch)
 		:
 			Virtio_device<Virtio_split_queue, 2>(name, addr, size, irq,
 			                                     cpu, bus, ram, list, INPUT),
-			_env(env), _heap(heap), _input(input),
-			_handler(cpu, env.ep(), *this, &Virtio_input_device::_handle_input)
+			_env(env), _heap(heap), _input(gui.input), _touch(touch),
+			_gui(gui), _configured(area),
+			_handler(cpu, env.ep(), *this, &Virtio_input_device::_handle_input_signal)
 		{
 			_input.sigh(_handler);
 		}

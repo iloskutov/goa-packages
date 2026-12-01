@@ -32,7 +32,8 @@ Config::Virtio_device::Virtio_device(Name &name, Type type, Node const &node,
 			return 0u; })),
 	width (node.attribute_value("width",  0U)),
 	height(node.attribute_value("height", 0U)),
-	virgl (node.attribute_value("virgl",  false))
+	virgl (node.attribute_value("virgl",  false)),
+	touch (node.attribute_value("touch",  false))
 { }
 
 

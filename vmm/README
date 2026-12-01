@@ -22,6 +22,11 @@ Differences to upstream:
 - PSCI SYSTEM_OFF and SYSTEM_RESET end the VMM (exit 0 and 1), CPU_OFF
   stops a vCPU;
 - 'width' and 'height' of a gpu device fix the guest's display size;
+- an input device is a tablet of the size of its 'width' and 'height' or
+  of the GUI window (upstream fixed to 1920x1050); a touch moves its
+  pointer, BTN_TOUCH is its left button; with 'touch: yes' it is a
+  multi-touch screen (evdev protocol B, INPUT_PROP_DIRECT) of the GUI's
+  touch points;
 - a block device answers GET_ID with its name and completes any other
   request it does not know as UNSUPPORTED (upstream left it pending, udev
   waited forever);

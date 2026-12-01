@@ -63,12 +63,15 @@ class Vmm::Config
 				size_t   const mmio_size;
 				unsigned const irq;
 
-				/* gpu: the display size, if not 0, else the GUI window's */
+				/* gpu, input: the display size, if not 0, else the GUI window's */
 				unsigned const width;
 				unsigned const height;
 
 				/* gpu: 3D commands by virglrenderer */
 				bool const virgl;
+
+				/* input: a multi-touch screen, not a tablet */
+				bool const touch;
 
 				static Type type_from_node(Node const &node)
 				{

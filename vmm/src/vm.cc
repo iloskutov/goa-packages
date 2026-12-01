@@ -166,12 +166,16 @@ Vm::Vm(Genode::Env &env, Heap &heap, Config &config)
 				             _device_list, env, heap);
 			return;
 		case Config::Virtio_device::INPUT:
+		{
 			if (!_gui.constructed()) _gui.construct(env);
 			new (_heap)
 				Virtio_input_device(dev.name.string(), (uint64_t)dev.mmio_start,
 				                    dev.mmio_size, dev.irq, boot_cpu(),
 				                    _bus, _ram, _device_list, env,
-				                    heap, _gui->input);
+				                    heap, *_gui, Gui::Area(dev.width, dev.height),
+				                    dev.touch);
+			return;
+		}
 		default:
 			return;
 		};
