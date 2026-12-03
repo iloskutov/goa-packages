@@ -20,6 +20,7 @@ runtime | ram: 48M | caps: 1600 | binary: init
   + rom    | name: messages_view
   + rom    | name: ui_state
   + rom    | name: contacts_request
+  + rom    | name: data_request
   + rom    | name: stub_control
 + content
   + rom ld.lib.so
@@ -59,7 +60,6 @@ runtime | ram: 48M | caps: 1600 | binary: init
     . reports and ROMs of the parent, its system's report server
     + config
       + policy | label: modem_link -> modem_state   | report: modem -> state
-      + policy | label: modem_link -> data_request  | report: import -> data_request
       + policy | label: modem_link -> sms_config    | report: sms_store -> sms_config
       + policy | label: call_log -> modem_state     | report: modem -> state
       + policy | label: sms_store -> modem_state    | report: modem -> state
@@ -79,7 +79,7 @@ runtime | ram: 48M | caps: 1600 | binary: init
     + config | attach_apn: internet
     + route
       + service ROM    | label: modem_state   | + child report_rom
-      + service ROM    | label: data_request  | + child report_rom
+      + service ROM    | label: data_request  | + parent | label: data_request
       + service ROM    | label: sms_config    | + child report_rom
       + service ROM    | label: call_request  | + parent | label: call_request
       + service ROM    | label: call_action   | + parent | label: call_action

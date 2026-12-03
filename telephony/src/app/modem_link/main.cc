@@ -18,7 +18,7 @@
  *
  *   call_request | seq | action: dial|accept|reject|hangup | number   (Phone)
  *   call_action  | seq | action: accept|reject|hangup                 (shell)
- *   data_request | seq | enabled: yes|no                              (Settings)
+ *   data_request | seq | enabled: yes|no                              (Chacheli)
  *
  * Config:
  *

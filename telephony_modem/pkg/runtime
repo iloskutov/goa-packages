@@ -24,6 +24,7 @@ runtime | ram: 48M | caps: 1600 | binary: init
   + rom    | name: messages_view
   + rom    | name: ui_state
   + rom    | name: contacts_request
+  + rom    | name: data_request
   + rom    | name: modem_state
 + content
   + rom ld.lib.so
@@ -65,7 +66,6 @@ runtime | ram: 48M | caps: 1600 | binary: init
     . the channels inside the pkg; those between the pkgs are the
     . reports and ROMs of the parent, its system's report server
     + config
-      + policy | label: modem_link -> data_request  | report: import -> data_request
       + policy | label: modem_link -> sms_config    | report: sms_store -> sms_config
 
   + start contacts | caps: 200 | ram: 4M
@@ -82,7 +82,7 @@ runtime | ram: 48M | caps: 1600 | binary: init
     + config | attach_apn: internet
     + route
       + service ROM    | label: modem_state   | + parent | label: modem_state
-      + service ROM    | label: data_request  | + child report_rom
+      + service ROM    | label: data_request  | + parent | label: data_request
       + service ROM    | label: sms_config    | + child report_rom
       + service ROM    | label: call_request  | + parent | label: call_request
       + service ROM    | label: call_action   | + parent | label: call_action
