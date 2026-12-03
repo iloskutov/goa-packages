@@ -22,6 +22,12 @@
  * front app gets the keyboard focus through the layouter's
  * "focus_request".
  *
+ * Built-in apps are children of the shell's own pkg, named in its config
+ * ('+ builtin settings | title: Settings | color: #546e7a'). They run
+ * with the shell: their tiles follow those of the catalog, a tap brings
+ * the app to the front, the running page lists it once it was shown,
+ * without a stop button, and the "apps" report leaves it out.
+ *
  * Above all rows, in the screen's own layer, the shell shows floating
  * windows with an alpha channel, below the status bar:
  *
@@ -102,6 +108,8 @@ struct Faenschterli::App
 	Color           color   { };
 	bool            running = false;
 	bool            window  = false;  /* a window in the last window list */
+	bool            builtin = false;  /* a child of the shell's pkg */
+	bool            shown   = false;  /* was in front (a built-in app) */
 
 	Title initial() const
 	{
@@ -133,6 +141,12 @@ struct Faenschterli::Catalog
 	App      apps[MAX] { };
 	unsigned count = 0;
 
+	/* the built-in apps of the shell's config, after those of the catalog */
+	static constexpr unsigned MAX_BUILTIN = 4;
+
+	App      builtin[MAX_BUILTIN] { };
+	unsigned builtin_count = 0;
+
 	/**
 	 * Take the apps of a new catalog, the running ones stay running
 	 */
@@ -161,9 +175,32 @@ struct Faenschterli::Catalog
 					app.window  = old[i].window;
 				}
 		});
+
+		for (unsigned b = 0; b < builtin_count && count < MAX; b++) {
+			App &app = apps[count++];
+			app = builtin[b];
+			for (unsigned i = 0; i < old_count; i++)
+				if (old[i].name == app.name) {
+					app.window = old[i].window;
+					app.shown  = old[i].shown;
+				}
+		}
 	}
 
-	Catalog(Node const &catalog) { update(catalog); }
+	Catalog(Node const &config, Node const &catalog)
+	{
+		config.for_each_sub_node("builtin", [&] (Node const &node) {
+			if (builtin_count == MAX_BUILTIN)
+				return;
+			App &app = builtin[builtin_count++];
+			app.name    = node.attribute_value("name",  Name());
+			app.title   = node.attribute_value("title", Title(app.name));
+			app.color   = node.attribute_value("color", Color::rgb(0x60, 0x60, 0x60));
+			app.running = true;
+			app.builtin = true; });
+
+		update(catalog);
+	}
 
 	/* index of an app, -1 if there is none of the name */
 	int index(Name const &name) const
@@ -588,7 +625,7 @@ struct Faenschterli::Pages : Lvgl_genode::Window::Ui
 
 		bool any = false;
 		_catalog.for_each([&] (unsigned i, App const &app) {
-			if (!app.running)
+			if (!app.running || (app.builtin && !app.shown))
 				return;
 			any = true;
 
@@ -603,6 +640,10 @@ struct Faenschterli::Pages : Lvgl_genode::Window::Ui
 
 			lv_obj_t *title = lv_label_create(row);
 			lv_label_set_text(title, app.title.string());
+
+			/* a built-in app runs with the shell */
+			if (app.builtin)
+				return;
 
 			lv_obj_t *stop = lv_button_create(row);
 			lv_obj_set_user_data(stop, (void *)uintptr_t(i));
@@ -886,7 +927,7 @@ struct Faenschterli::Main : Action
 	/* report the names of the running apps, not the config of an init */
 	bool const _names = _config_node.attribute_value("apps", Name("init")) == "names";
 
-	Catalog _catalog { _catalog_rom.node() };
+	Catalog _catalog { _config_node, _catalog_rom.node() };
 
 	Expanding_reporter _rules_reporter { _env, "rules",         "rules" };
 	Expanding_reporter _focus_reporter { _env, "focus_request", "focus_request" };
@@ -1113,7 +1154,7 @@ struct Faenschterli::Main : Action
 		if (_names) {
 			_apps_reporter.generate([&] (Generator &g) {
 				_catalog.for_each([&] (unsigned, App const &app) {
-					if (app.running)
+					if (app.running && !app.builtin)
 						g.node("app", [&] { g.attribute("name", app.name); }); }); });
 			return;
 		}
@@ -1132,7 +1173,7 @@ struct Faenschterli::Main : Action
 			g.node("default", [&] { g.attribute("caps", 100u); });
 
 			_catalog.for_each([&] (unsigned, App const &app) {
-				if (!app.running)
+				if (!app.running || app.builtin)
 					return;
 				g.node("start", [&] {
 					g.attribute("name", app.name);
@@ -1430,6 +1471,10 @@ struct Faenschterli::Main : Action
 
 	void front(unsigned i) override
 	{
+		if (_catalog.apps[i].builtin && !_catalog.apps[i].shown) {
+			_catalog.apps[i].shown = true;
+			_pages.update_running();
+		}
 		_front = int(i);
 		_page  = Page::NONE;
 		log("faenschterli: front ", _catalog.apps[i].name);
@@ -1440,7 +1485,7 @@ struct Faenschterli::Main : Action
 	void stop(unsigned i) override
 	{
 		App &app = _catalog.apps[i];
-		if (!app.running)
+		if (!app.running || app.builtin)
 			return;
 
 		app.running = false;

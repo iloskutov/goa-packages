@@ -1,14 +1,17 @@
 Fänschterli, the phone shell of MüesliOS
 
 The window manager 'wm' with 'window_layouter' and 'borderless_decorator',
-the shell 'faenschterli' and its keyboard, in a nested init. It provides
+the shell 'faenschterli', its keyboard and the built-in Settings app, in a
+nested init. It provides
 'gui' to the apps, whose windows it places by their names. The apps are
 those of the ROM 'catalog'; the shell reports the names of the running
 apps as 'apps', for the system to start them. The ROMs 'notifications',
 'call_state', 'network_state', 'contacts' and the reports 'call_action',
 'ui_state', 'volume' are channels of the system's report server: the shell
 depends on no service of a pkg or driver, an empty channel (no telephony)
-shows nothing.
+shows nothing. The Settings app asks MüesliOS's manager Chacheli through
+its channels 'settings', 'settings_answer' and 'settings_request', which
+the install grants as a permission.
 
 The GUI server's session 'focus' is the keyboard focus of the desktop,
 the global volume keys go to the session '<pkg> -> faenschterli -> keys'.

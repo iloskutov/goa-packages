@@ -1,6 +1,6 @@
 Fänschterli, the phone shell of MüesliOS
 
-Two components, both LVGL clients of the window manager 'wm':
+Three components, LVGL clients of the window manager 'wm':
 
 :'faenschterli': the shell. Three windows: the status bar, the button bar
   (launcher, running apps, keyboard), and the pages (launcher, running
@@ -55,6 +55,27 @@ Two components, both LVGL clients of the window manager 'wm':
   the init of the apps: 'shell_label' ("faenschterli"), 'keyboard_label'
   ("keyboard"), 'runtime_label' ("runtime"; empty: 'wm' sees an app's
   windows under the app's name, as for apps the system starts).
+
+  Built-in apps run in the shell's own pkg, they cannot be removed apart
+  from the shell: '+ builtin settings | title: Settings | color: #546e7a'
+  in the config adds a tile after those of the catalog. Such an app runs
+  with the shell, a tap brings it to the front, the running page lists it
+  once it was shown, without a stop button, and the "apps" report leaves
+  it out.
+
+:'faenschterli_settings': the Settings app, built in: Network & internet
+  (Wi-Fi with its access points and saved networks, mobile data) and
+  About phone, as in Android's Settings. It changes nothing itself but
+  asks MüesliOS's manager Chacheli through the settings channels: the ROMs
+  'settings' (what it shows) and 'settings_answer' (the answers), the
+  report 'settings_request', one request at a time:
+
+  ! request | id: 3 | action: wifi_connect | ssid: Home | passphrase: ...
+
+  Actions: wifi_on, wifi_off, wifi_connect (ssid, passphrase unless the
+  network is saved or open), wifi_disconnect, wifi_forget (ssid), data_on,
+  data_off. The text is drawn in Liberation Sans
+  ('LiberationSans-Regular.ttf').
 
 :'faenschterli_keyboard': LVGL's keyboard in a window, placed in the
   keyboard's row. Its keys go into the input chain through an Event

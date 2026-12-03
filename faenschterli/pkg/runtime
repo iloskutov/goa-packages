@@ -1,4 +1,4 @@
-runtime | ram: 232M | caps: 1500 | binary: init
+runtime | ram: 296M | caps: 1800 | binary: init
 + requires
   + gui    | label: focus
   + gui
@@ -14,6 +14,11 @@ runtime | ram: 232M | caps: 1500 | binary: init
   + report | label: call_action
   + report | label: ui_state
   + report | label: state
+  . the settings channels of Chacheli for the built-in Settings app, a
+  . permission
+  + rom    | label: settings
+  + rom    | label: settings_answer
+  + report | label: settings_request
 + provides
   + gui
 + content
@@ -25,10 +30,12 @@ runtime | ram: 232M | caps: 1500 | binary: init
   + rom borderless_decorator
   + rom faenschterli
   + rom faenschterli_keyboard
+  + rom faenschterli_settings
   + rom libc.lib.so
   + rom libm.lib.so
   + rom vfs.lib.so
   + rom lvgl.lib.so
+  + rom LiberationSans-Regular.ttf
 + config
   + parent-provides
     + service ROM
@@ -108,6 +115,7 @@ runtime | ram: 232M | caps: 1500 | binary: init
   + start faenschterli | caps: 400 | ram: 160M
     + config | status_height: 72 | buttons_height: 110 | keyboard_height: 440
              | runtime_label: | apps: names
+      + builtin settings | title: Settings | color: #546e7a
       + libc    | stdout: /dev/log | stderr: /dev/log
       + pthread | placement: all-cpus
       + vfs     | + dir dev | + log
@@ -117,6 +125,20 @@ runtime | ram: 232M | caps: 1500 | binary: init
       + service Report | label: focus_request | + child report_rom
       + service Gui    | label: keys          | + parent
       + service Gui                           | + child wm
+      + any-service | + parent
+
+  . the built-in Settings app, its window placed by the shell as an app's
+  + start settings | caps: 300 | ram: 64M
+    + binary faenschterli_settings
+    + config
+      + libc    | stdout: /dev/log | stderr: /dev/log
+      + pthread | placement: all-cpus
+      + vfs     | + dir dev | + log
+    + route
+      + service ROM    | label: settings         | + parent | label: settings
+      + service ROM    | label: settings_answer  | + parent | label: settings_answer
+      + service Report | label: settings_request | + parent | label: settings_request
+      + service Gui                              | + child wm
       + any-service | + parent
 
   + start keyboard | caps: 300 | ram: 48M
