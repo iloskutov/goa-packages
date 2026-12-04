@@ -1,0 +1,31 @@
+LICENSE   := Apache-2.0 WITH LLVM-exception
+VERSION   := e54169423e7ee5d8b41c2f1b6f7a59000c901ee0
+DOWNLOADS := llvm.archive
+
+#
+# The commit of LLVM that Ladybird's vcpkg overlay port pins. Only the headers
+# of libc/ that its math functions include (like the port, which installs
+# them as include/llvm-libc/<dir>).
+#
+URL(llvm) := https://github.com/llvm/llvm-project/archive/$(VERSION).tar.gz
+SHA(llvm) := db3ee51752d716118e3ff1109c7920a32dfc29bd414112e8d18ff6280e608c1c
+DIR(llvm) := src/llvm-libc
+
+LLVM_LIBC_DIRS := hdr include shared src/__support src/string/memory_utils
+
+TAR_OPT(llvm) := --strip-components=2 --wildcards \
+                 $(foreach D,$(LLVM_LIBC_DIRS),'llvm-project-$(VERSION)/libc/$D/*.h') \
+                 'llvm-project-$(VERSION)/libc/LICENSE.TXT'
+
+# clang's arm_acle.h does not compile with Genode's uint64_t
+PATCHES   := patches/arm_acle_genode.patch
+PATCH_OPT := -p1 -d src/llvm-libc
+
+HASH_INPUT += $(shell find $(REP_DIR)/files $(REP_DIR)/patches -type f)
+
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/

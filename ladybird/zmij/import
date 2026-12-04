@@ -1,0 +1,20 @@
+LICENSE   := MIT
+VERSION   := 1.2
+DOWNLOADS := zmij.archive
+
+URL(zmij) := https://github.com/vitaut/zmij/archive/refs/tags/v$(VERSION).tar.gz
+SHA(zmij) := 13e11c9309fab358d5b6f656050e4f3efa1d20ecf15958ae9055382d07b0268f
+DIR(zmij) := src/zmij
+
+# from Ladybird's vcpkg overlay port (upstream commit 5b87a80c60)
+PATCHES   := patches/explicit_array_sizes.patch
+PATCH_OPT := -p1 -d src/zmij
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/

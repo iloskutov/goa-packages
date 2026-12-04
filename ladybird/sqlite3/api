@@ -1,0 +1,4 @@
+# the headers as SQLite installs them, and the pkg-config file
+include:sqlite3/sqlite3.h
+include:sqlite3/sqlite3ext.h
+sqlite3.pc

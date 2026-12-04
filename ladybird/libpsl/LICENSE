@@ -1,0 +1,3 @@
+MIT: libpsl (https://github.com/rockdaboot/libpsl, LICENSE and COPYING in the
+imported sources, src/LICENSE.chromium for psl-make-dafsa and the lookup), and
+the files of this project. The public suffix list is MPL-2.0.

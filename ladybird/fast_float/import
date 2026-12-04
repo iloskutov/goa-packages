@@ -1,0 +1,20 @@
+LICENSE   := Apache-2.0 OR MIT OR BSL-1.0
+VERSION   := 8.3.3
+DOWNLOADS := fast_float.archive
+
+URL(fast_float) := https://github.com/fastfloat/fast_float/archive/refs/tags/v$(VERSION).tar.gz
+SHA(fast_float) := 4dd695f051893c8218faf2ed9871fa4a4990aa6aee2d3190ed7bfa2e83092245
+DIR(fast_float) := src/fast_float
+
+# header-only: the headers and the licenses
+TAR_OPT(fast_float) := --strip-components=1 --wildcards \
+                       'fast_float-$(VERSION)/include/*' 'fast_float-$(VERSION)/LICENSE-*'
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/

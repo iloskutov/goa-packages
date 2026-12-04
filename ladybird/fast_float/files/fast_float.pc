@@ -1,0 +1,7 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+Name: fast_float
+Description: Fast and exact implementation of the C++ from_chars functions for number types (header-only)
+Version: 8.3.3
+Cflags: -I${includedir}

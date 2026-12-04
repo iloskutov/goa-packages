@@ -1,0 +1,12 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+#
+# The headers include each other relative to the root of LLVM libc
+# (e.g. "src/__support/..."), so the include path is include/llvm-libc,
+# like Ladybird adds it (#include <shared/math.h>).
+#
+Name: llvm-libc
+Description: The header-only math functions of LLVM libc
+Version: 0.0.0-e54169423e7ee5d8b41c2f1b6f7a59000c901ee0
+Cflags: -I${includedir}/llvm-libc

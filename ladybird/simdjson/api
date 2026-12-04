@@ -1,0 +1,3 @@
+# the amalgamated header (as simdjson installs it), and the pkg-config file
+include:simdjson/singleheader/simdjson.h
+simdjson.pc

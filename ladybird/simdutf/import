@@ -1,0 +1,17 @@
+LICENSE   := Apache-2.0 OR MIT
+VERSION   := 9.5.0
+DOWNLOADS := simdutf.archive
+
+# the amalgamation of the release (simdutf.h, simdutf.cpp)
+URL(simdutf) := https://github.com/simdutf/simdutf/releases/download/v$(VERSION)/singleheader.zip
+SHA(simdutf) := 8f18779b5605ab3ce2f8e4a1abb409c64253f22403207732365e305d0d6e8025
+DIR(simdutf) := src/simdutf
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/

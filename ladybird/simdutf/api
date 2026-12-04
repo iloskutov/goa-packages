@@ -1,0 +1,4 @@
+# the amalgamated headers (simdutf.h, the C API simdutf_c.h), and the pkg-config file
+include:simdutf/simdutf.h
+include:simdutf/simdutf_c.h
+simdutf.pc

@@ -1,0 +1,22 @@
+LICENSE   := Apache-2.0 OR MIT
+VERSION   := 5.1.1
+DOWNLOADS := simdjson.archive
+
+URL(simdjson) := https://github.com/simdjson/simdjson/archive/refs/tags/v$(VERSION).tar.gz
+SHA(simdjson) := d669fa399613c20bbf7705f057a72984331b223cd5e8d20666ef063dbf97f3e6
+DIR(simdjson) := src/simdjson
+
+# only the amalgamation (simdjson.h, simdjson.cpp), which upstream installs
+TAR_OPT(simdjson) := --strip-components=1 \
+                     'simdjson-$(VERSION)/singleheader/simdjson.h' \
+                     'simdjson-$(VERSION)/singleheader/simdjson.cpp' \
+                     'simdjson-$(VERSION)/LICENSE' 'simdjson-$(VERSION)/LICENSE-MIT'
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/

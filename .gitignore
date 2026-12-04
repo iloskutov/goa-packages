@@ -3,3 +3,25 @@ mesa26/src/
 glmark2_26/src/
 lvgl/src/
 virglrenderer/src/
+
+# imported sources of the Ladybird projects
+ladybird/curl8/src/
+ladybird/fast_float/src/
+ladybird/ffmpeg/src/
+ladybird/freetype213/src/
+ladybird/harfbuzz/src/
+ladybird/icu/src/
+ladybird/jpeg-turbo/src/
+ladybird/ladybird/src/
+ladybird/libpsl/src/
+ladybird/libwebp/src/
+ladybird/llvm-libc/src/
+ladybird/openssl3/src/
+ladybird/simdjson/src/
+ladybird/simdutf/src/
+ladybird/skia/src/
+ladybird/sqlite3/src/
+ladybird/test-rust/src/
+ladybird/wuffs/src/
+ladybird/zmij/src/
+ladybird/icu/raw/

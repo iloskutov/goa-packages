@@ -1,0 +1,8 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+Name: zmij
+Description: Fast floating-point-to-string conversion
+Version: 1.2
+Libs: -l:zmij.lib.so
+Cflags: -I${includedir}

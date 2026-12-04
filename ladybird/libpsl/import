@@ -1,0 +1,39 @@
+LICENSE   := MIT
+VERSION   := 0.23.3
+DOWNLOADS := libpsl.archive list.file
+
+URL(libpsl) := https://github.com/rockdaboot/libpsl/releases/download/$(VERSION)/libpsl-$(VERSION).tar.gz
+SHA(libpsl) := 93941f85a1e7bd593fa94f299233cb5dfc91cd144fd9a78a6ceb75001c5b03be
+DIR(libpsl) := src/libpsl
+
+TAR_OPT(libpsl) := --strip-components=1 --wildcards \
+                   'libpsl-$(VERSION)/src/*' 'libpsl-$(VERSION)/include/*' \
+                   'libpsl-$(VERSION)/LICENSE' 'libpsl-$(VERSION)/COPYING'
+
+#
+# The public suffix list of Ladybird's libpsl (overlay port of vcpkg), newer
+# than the one of the release
+#
+LIST_REV  := bfd12e081959c7ae143c05eb99c95513686f90f4
+LIST_DATE := 2026-11-15T20:20:42Z
+URL(list) := https://raw.githubusercontent.com/publicsuffix/list/$(LIST_REV)/public_suffix_list.dat
+SHA(list) := fec2c726dc5f1fe42e863e41299e58954565ddf85eec7681abade762274c236d
+NAME(list) := src/public_suffix_list.dat
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+#
+# The built-in list (src/libpsl/src/suffixes_dafsa.h) is generated from the
+# list with libpsl's psl-make-dafsa (python3), the build files join the sources.
+# The generator takes the list's time from its file, so the file gets the date
+# of its revision (LIST_DATE) for the same sources at each import.
+#
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@touch -d $(LIST_DATE) src/public_suffix_list.dat
+	@python3 src/libpsl/src/psl-make-dafsa --output-format=cxx+ \
+	         src/public_suffix_list.dat src/libpsl/src/suffixes_dafsa.h
+	@cp -r $(REP_DIR)/files/* src/

@@ -1,0 +1,17 @@
+LICENSE   := public domain
+VERSION   := 3.54.1
+DOWNLOADS := sqlite3.archive
+
+URL(sqlite3)       := https://sqlite.org/2026/sqlite-amalgamation-3540100.zip
+SHA(sqlite3)       := 0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9
+DIR(sqlite3)       := src/sqlite3
+UNZIP_OPT(sqlite3) := -j
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/

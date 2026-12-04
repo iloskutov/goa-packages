@@ -1,0 +1,8 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+Name: simdutf
+Description: Unicode validation and transcoding at billions of characters per second
+Version: 9.5.0
+Libs: -l:simdutf.lib.so
+Cflags: -I${includedir}

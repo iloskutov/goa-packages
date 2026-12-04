@@ -1,0 +1,8 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+Name: SQLite
+Description: SQL database engine
+Version: 3.54.1
+Libs: -l:sqlite3.lib.so
+Cflags: -I${includedir}

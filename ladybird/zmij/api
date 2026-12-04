@@ -1,0 +1,4 @@
+# the headers as zmij installs them, and its pkg-config file
+include:zmij/zmij.h
+include:zmij/zmij-to-chars.h
+zmij.pc

@@ -1,0 +1,8 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+Name: simdjson
+Description: Parsing gigabytes of JSON per second
+Version: 5.1.1
+Libs: -l:simdjson.lib.so
+Cflags: -I${includedir}

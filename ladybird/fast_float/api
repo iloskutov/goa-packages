@@ -1,0 +1,3 @@
+# header-only: the headers as fast_float installs them, and a pkg-config file
+include/fast_float:fast_float/include/fast_float/
+fast_float.pc
