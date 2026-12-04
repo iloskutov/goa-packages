@@ -1,0 +1,13 @@
+_/api/base
+_/api/libc
+_/api/posix
+_/api/stdcxx
+_/api/simdutf
+_/api/simdjson
+_/api/zmij
+_/api/fast_float
+_/api/llvm-libc
+_/api/sqlite3
+_/api/jpeg-turbo
+_/api/libwebp
+_/api/wuffs

@@ -1,0 +1,2 @@
+# the test includes third-party headers
+set warn_strict 0

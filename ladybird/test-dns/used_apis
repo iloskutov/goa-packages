@@ -1,0 +1,7 @@
+_/api/base
+_/api/libc
+_/api/posix
+_/api/curl8
+_/api/openssl3
+_/api/libpsl
+_/api/zlib

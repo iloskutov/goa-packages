@@ -1,0 +1,24 @@
+LICENSE   := MIT
+VERSION   := 2026-11-29
+DOWNLOADS :=
+
+#
+# The crates of Rust's std, built from source for Genode (-Z build-std), for
+# cargo's vendor directory src/rs/vendor, see ../tool/cargo_crates
+#
+include $(REP_DIR)/crates.mk
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+#
+# The test's own files are the sources, each crate gets the checksum file of
+# cargo's vendor directory
+#
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/
+	@$(foreach C,$(CRATES),printf '{"files":{},"package":"%s"}' $(CRATE_SHA($C)) \
+	                         > src/rs/vendor/$C/.cargo-checksum.json;)

@@ -1,0 +1,5 @@
+_/api/libc
+_/api/posix
+_/api/openssl3
+_/api/curl8
+_/api/libpsl

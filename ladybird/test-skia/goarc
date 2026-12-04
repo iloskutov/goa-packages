@@ -1,0 +1,2 @@
+# Skia's headers are not written for -Weffc++
+set warn_strict 0
