@@ -1,0 +1,8 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+Name: icu-uc
+Description: International Components for Unicode: Common library
+Version: 78.3
+Cflags: -I${includedir}
+Libs: -l:icuuc.lib.so

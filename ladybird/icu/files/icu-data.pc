@@ -1,0 +1,12 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+#
+# ICU's data is no library on Genode: icuuc.lib.so opens the file
+# /share/icu/icudt78l.dat (the raw archive 'icu')
+#
+Name: icu-data
+Description: International Components for Unicode: Data (file /share/icu/icudt78l.dat)
+Version: 78.3
+Cflags: -I${includedir}
+Libs:

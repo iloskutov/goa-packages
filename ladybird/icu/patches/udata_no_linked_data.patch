@@ -1,0 +1,32 @@
+--- src/icu/common/udata.cpp
++++ src/icu/common/udata.cpp
+@@ -641,7 +641,7 @@
+  *      our common data.                                                *
+  *                                                                      *
+  *----------------------------------------------------------------------*/
+-#if !defined(ICU_DATA_DIR_WINDOWS)
++#if !defined(ICU_DATA_DIR_WINDOWS) && !defined(U_NO_LINKED_ICUDATA)
+ // When using the Windows system data, we expect only a single data file.
+ extern "C" const DataHeader U_DATA_API U_ICUDATA_ENTRY_POINT;
+ #endif
+@@ -692,7 +692,7 @@
+             if(gCommonICUDataArray[commonDataIndex] != nullptr) {
+                 return gCommonICUDataArray[commonDataIndex];
+             }
+-#if !defined(ICU_DATA_DIR_WINDOWS)
++#if !defined(ICU_DATA_DIR_WINDOWS) && !defined(U_NO_LINKED_ICUDATA)
+ // When using the Windows system data, we expect only a single data file.
+             int32_t i;
+             for(i = 0; i < commonDataIndex; ++i) {
+@@ -717,7 +717,10 @@
+             setCommonICUDataPointer(uprv_getICUData_conversion(), false, pErrorCode);
+         }
+         */
+-#if !defined(ICU_DATA_DIR_WINDOWS)
++#if defined(U_NO_LINKED_ICUDATA)
++        // no linked-in data: extendICUData() opens the .dat file
++        return nullptr;
++#elif !defined(ICU_DATA_DIR_WINDOWS)
+ // When using the Windows system data, we expect only a single data file.
+         setCommonICUDataPointer(&U_ICUDATA_ENTRY_POINT, false, pErrorCode);
+         {

@@ -1,0 +1,6 @@
+# ICU's public headers (include/unicode/...) and its pkg-config files
+include/unicode: icu/common/unicode/
+include/unicode: icu/i18n/unicode/
+icu-uc.pc
+icu-i18n.pc
+icu-data.pc

@@ -1,0 +1,42 @@
+LICENSE   := ICU
+VERSION   := 78.3
+DOWNLOADS := icu.archive icudata.archive
+
+#
+# The sources of the libraries common/ (icuuc) and i18n/ (icui18n)
+#
+ICU_URL := https://github.com/unicode-org/icu/releases/download/release-$(VERSION)/icu4c-$(VERSION)-sources.tgz
+ICU_SHA := 3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0
+
+URL(icu)     := $(ICU_URL)
+SHA(icu)     := $(ICU_SHA)
+DIR(icu)     := src/icu
+TAR_OPT(icu) := --strip-components=2 icu/source/common icu/source/i18n
+
+#
+# The prebuilt data of the same archive becomes the raw archive
+#
+URL(icudata)     := $(ICU_URL)
+SHA(icudata)     := $(ICU_SHA)
+DIR(icudata)     := raw
+TAR_OPT(icudata) := --strip-components=4 icu/source/data/in/icudt78l.dat
+
+# one download of the archive for both
+icudata.file: icu.file
+
+#
+# Leave the linked-in data (stub data library) out, see U_NO_LINKED_ICUDATA
+#
+PATCHES := patches/udata_no_linked_data.patch
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+#
+# The build file and the pkg-config files join the sources
+#
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/
