@@ -1,0 +1,8 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+Name: skia
+Description: 2D graphics library (CPU raster, Ganesh without a GPU backend)
+Version: 148
+Cflags: -I${depot_api_dir} -I${includedir} @DEFS@
+Libs: -l:skia.lib.so

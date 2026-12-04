@@ -1,0 +1,26 @@
+LICENSE   := FTL
+VERSION   := 2.13.3
+DOWNLOADS := freetype.archive
+
+URL(freetype) := https://download.savannah.gnu.org/releases/freetype/freetype-$(VERSION).tar.xz
+SHA(freetype) := 0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289
+DIR(freetype) := src/freetype
+
+#
+# Only the library: no docs, no builds/ except its unix ftsystem
+#
+TAR_OPT(freetype) := --strip-components=1 --wildcards \
+                     'freetype-$(VERSION)/src/*' 'freetype-$(VERSION)/include/*' \
+                     'freetype-$(VERSION)/LICENSE.TXT' 'freetype-$(VERSION)/docs/FTL.TXT'
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+#
+# The build file joins the sources
+#
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/

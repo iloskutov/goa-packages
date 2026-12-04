@@ -1,0 +1,33 @@
+# HarfBuzz's public headers as its meson build installs them, and its pkg-config file
+include/harfbuzz: harfbuzz/src/hb-aat-layout.h
+include/harfbuzz: harfbuzz/src/hb-aat.h
+include/harfbuzz: harfbuzz/src/hb-blob.h
+include/harfbuzz: harfbuzz/src/hb-buffer.h
+include/harfbuzz: harfbuzz/src/hb-common.h
+include/harfbuzz: harfbuzz/src/hb-cplusplus.hh
+include/harfbuzz: harfbuzz/src/hb-deprecated.h
+include/harfbuzz: harfbuzz/src/hb-draw.h
+include/harfbuzz: harfbuzz/src/hb-paint.h
+include/harfbuzz: harfbuzz/src/hb-face.h
+include/harfbuzz: harfbuzz/src/hb-font.h
+include/harfbuzz: harfbuzz/src/hb-map.h
+include/harfbuzz: harfbuzz/src/hb-ot-color.h
+include/harfbuzz: harfbuzz/src/hb-ot-deprecated.h
+include/harfbuzz: harfbuzz/src/hb-ot-font.h
+include/harfbuzz: harfbuzz/src/hb-ot-layout.h
+include/harfbuzz: harfbuzz/src/hb-ot-math.h
+include/harfbuzz: harfbuzz/src/hb-ot-meta.h
+include/harfbuzz: harfbuzz/src/hb-ot-metrics.h
+include/harfbuzz: harfbuzz/src/hb-ot-name.h
+include/harfbuzz: harfbuzz/src/hb-ot-shape.h
+include/harfbuzz: harfbuzz/src/hb-ot-var.h
+include/harfbuzz: harfbuzz/src/hb-ot.h
+include/harfbuzz: harfbuzz/src/hb-set.h
+include/harfbuzz: harfbuzz/src/hb-shape-plan.h
+include/harfbuzz: harfbuzz/src/hb-shape.h
+include/harfbuzz: harfbuzz/src/hb-style.h
+include/harfbuzz: harfbuzz/src/hb-unicode.h
+include/harfbuzz: harfbuzz/src/hb.h
+include/harfbuzz: harfbuzz/src/hb-version.h
+include/harfbuzz: harfbuzz/src/hb-features.h
+harfbuzz.pc

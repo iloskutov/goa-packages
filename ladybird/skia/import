@@ -1,0 +1,44 @@
+LICENSE   := BSD
+VERSION   := e7c90ecca9444fe09598f1630ab7cee2c0ee027a
+DOWNLOADS := skia.archive
+
+#
+# The revision of Ladybird's vcpkg port of Skia (Meta/CMake/vcpkg/overlay-ports/skia)
+#
+URL(skia) := https://github.com/google/skia/archive/$(VERSION).tar.gz
+SHA(skia) := 7b5158952ebc4e2ce8de19f036b7613e266705003469579d9e98070ead62fc3b
+DIR(skia) := src/skia
+
+#
+# Only the library and its GN lists (files/gen_sources.py), without the Vulkan
+# headers and the Rust font backend (Fontations)
+#
+TAR_OPT(skia) := --strip-components=1 --wildcards \
+                 --exclude='skia-$(VERSION)/include/third_party' \
+                 --exclude='skia-$(VERSION)/src/ports/fontations' \
+                 'skia-$(VERSION)/include/*' 'skia-$(VERSION)/src/*' \
+                 'skia-$(VERSION)/modules/skcms/*' 'skia-$(VERSION)/gn/*' \
+                 'skia-$(VERSION)/LICENSE'
+
+#
+# vcpkg_*: patches of Ladybird's vcpkg port, genode_*: of this project
+#
+VCPKG_PATCHES  := fix_bsd skstrendswith_dllexport
+GENODE_PATCHES := malloc
+
+PATCHES   := $(foreach P,$(VCPKG_PATCHES),patches/vcpkg_$P.patch) \
+             $(foreach P,$(GENODE_PATCHES),patches/genode_$P.patch)
+PATCH_OPT := -p1 -d src/skia
+
+HASH_INPUT += $(shell find $(REP_DIR)/files $(REP_DIR)/patches -type f)
+
+#
+# The build files join the sources
+#
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp $(REP_DIR)/files/Makefile $(REP_DIR)/files/sources.mk \
+	    $(REP_DIR)/files/skia.pc.in src/

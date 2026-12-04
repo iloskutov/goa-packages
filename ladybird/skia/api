@@ -1,0 +1,28 @@
+#
+# The content of Skia's 'include/', so '#include <core/SkCanvas.h>' works with
+# '-I<api>/include'. The headers of Skia include each other relative to Skia's
+# top directory ("include/core/SkTypes.h", "modules/skcms/skcms.h"), which
+# skia.pc adds with '-I<api>'.
+#
+skia.pc
+install/include/android/
+install/include/codec/
+install/include/config/
+install/include/core/
+install/include/docs/
+install/include/effects/
+install/include/encode/
+install/include/gpu/
+install/include/gpu/ganesh/
+install/include/gpu/ganesh/mock/
+install/include/pathops/
+install/include/ports/
+install/include/private/
+install/include/private/base/
+install/include/private/chromium/
+install/include/private/gpu/
+install/include/private/gpu/ganesh/
+install/include/sksl/
+install/include/utils/
+install/include/modules/skcms/
+install/include/modules/skcms/src/

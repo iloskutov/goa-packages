@@ -1,0 +1,26 @@
+LICENSE   := MIT
+VERSION   := 10.2.0
+DOWNLOADS := harfbuzz.archive
+
+#
+# Only the library sources (the archive also holds tests and docs)
+#
+URL(harfbuzz)     := https://github.com/harfbuzz/harfbuzz/releases/download/$(VERSION)/harfbuzz-$(VERSION).tar.xz
+SHA(harfbuzz)     := 620e3468faec2ea8685d32c46a58469b850ef63040b3565cde05959825b48227
+DIR(harfbuzz)     := src/harfbuzz
+TAR_OPT(harfbuzz) := --strip-components=1 harfbuzz-$(VERSION)/src harfbuzz-$(VERSION)/COPYING
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+#
+# The build file joins the sources, hb-features.h is generated as meson does
+# with every optional feature (FreeType, ICU, glib, ...) disabled
+#
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/
+	@sed 's|^#mesondefine \(.*\)$$|/* #undef \1 */|' src/harfbuzz/src/hb-features.h.in \
+	     > src/harfbuzz/src/hb-features.h

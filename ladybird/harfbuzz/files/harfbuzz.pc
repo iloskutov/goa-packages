@@ -1,0 +1,8 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+Name: harfbuzz
+Description: HarfBuzz text shaping library
+Version: 10.2.0
+Cflags: -I${includedir}/harfbuzz -I${includedir}
+Libs: -l:harfbuzz.lib.so

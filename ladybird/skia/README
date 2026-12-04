@@ -1,0 +1,46 @@
+Skia for Genode
+
+Skia (https://skia.org) at the revision of Ladybird's vcpkg port
+(upstream/Meta/CMake/vcpkg/overlay-ports/skia), as the shared library
+'skia.lib.so': CPU raster rendering, built with the Genode tool chain (GCC).
+
+Content
+~~~~~~~
+
+The sources ('files/sources.mk') are those of the GN target 'skia' for an
+official component build on Linux/arm64 with the options listed in
+'files/gen_sources.py', which generates the list from Skia's 'gn/*.gni'
+('python3 -I files/gen_sources.py src/skia > files/sources.mk'):
+
+* core, effects (with image filters), SkSL and SkRuntimeEffect, the raster
+  pipeline with its NEON code (SkOpts is selected at compile time on arm64),
+  pathops, skcms, SkPicture, the BMP and WBMP codecs that are always part of
+  the target, and the stubs of the PNG/JPEG/WebP encoders
+* fonts: FreeType ('freetype213') with the empty custom font manager
+  ('ports/SkFontMgr_empty.h', 'SkFontMgr_New_Custom_Empty')
+* Ganesh without a GPU backend (and its mock backend), as with Skia's default
+  'skia_enable_ganesh=true': Ladybird's Compositor calls 'GrDirectContext'
+  and 'SkSurfaces::RenderTarget' outside of its backend-specific code
+* not included: GL, Vulkan, Metal, Direct3D, Dawn, Graphite, PDF, XPS, SVG,
+  XML (expat), fontconfig, the other font managers, PNG/JPEG/WebP/GIF codecs,
+  modules other than skcms
+
+Patches: 'vcpkg_*' are of Ladybird's vcpkg port, 'genode_*' of this project.
+
+API
+~~~
+
+The content of Skia's 'include/' under 'include/' of the API, so
+'#include <core/SkCanvas.h>' works, and 'include/modules/skcms'. The headers
+of Skia include each other relative to Skia's top directory
+("include/core/SkTypes.h"), which 'skia.pc' adds with '-I<api>'. 'skia.pc'
+also carries the defines of the public API (GN's 'skia_public' config,
+'SK_RELEASE', 'SK_BUILD_FOR_UNIX'), which a consumer must use.
+
+Symbols
+~~~~~~~
+
+'goa extract-abi-symbols' omits template symbols. Four exported explicit
+specializations ('SkRGBA4f<kUnpremul_SkAlphaType>::FromColor',
+'FromBytes_RGBA', 'toSkColor', 'toBytes_RGBA') are added to 'symbols/skia'
+by hand.

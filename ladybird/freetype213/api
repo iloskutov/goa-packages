@@ -1,0 +1,5 @@
+# headers as FreeType installs them (include/freetype2/...), and the pkg-config file
+freetype2.pc
+include/freetype2: freetype/include/ft2build.h
+include/freetype2/freetype: freetype/include/freetype/
+include/freetype2/freetype/config: freetype/include/freetype/config/

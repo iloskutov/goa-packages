@@ -1,0 +1,8 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+Name: FreeType 2
+Description: A free, high-quality, and portable font engine.
+Version: 26.2.20
+Cflags: -I${includedir}/freetype2
+Libs: -l:freetype213.lib.so
