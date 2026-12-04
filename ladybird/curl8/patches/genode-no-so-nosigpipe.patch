@@ -1,0 +1,12 @@
+--- a/lib/curl_setup.h	2026-11-30 01:33:52.315297033 +0100
++++ b/lib/curl_setup.h	2026-11-30 01:33:52.315324633 +0100
+@@ -443,7 +443,8 @@
+ #define USE_EVENTFD
+ #endif
+ 
+-#ifdef SO_NOSIGPIPE
++/* Genode: the socket file system of the libc refuses the option, curl takes that as fatal */
++#if defined(SO_NOSIGPIPE) && !defined(__GENODE__)
+ #define USE_SO_NOSIGPIPE
+ #endif
+ 

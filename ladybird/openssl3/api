@@ -1,0 +1,4 @@
+include/openssl/
+libcrypto.pc
+libssl.pc
+openssl.pc

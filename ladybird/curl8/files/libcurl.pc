@@ -1,0 +1,11 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+supported_protocols="FILE HTTP HTTPS WS WSS"
+supported_features="alt-svc AsynchDNS HSTS HTTPS-proxy IPv6 Largefile libz PSL SSL threadsafe UnixSockets"
+
+Name: libcurl
+URL: https://curl.se/
+Description: Library to transfer files with HTTP, HTTPS, WS, WSS, and FILE
+Version: 8.23.0
+Libs: -l:libcurl8.lib.so
+Cflags: -I${includedir}

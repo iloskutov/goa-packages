@@ -1,0 +1,3 @@
+Apache-2.0: OpenSSL (https://www.openssl.org, LICENSE.txt in the imported
+sources), the files generated from it in files/openssl, and the files of
+this project.

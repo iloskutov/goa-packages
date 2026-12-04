@@ -1,0 +1,5 @@
+_/api/libc
+_/api/so
+_/api/zlib
+_/api/openssl3
+_/api/libpsl

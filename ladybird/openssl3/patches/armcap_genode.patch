@@ -1,0 +1,37 @@
+--- a/crypto/armcap.c
++++ b/crypto/armcap.c
+@@ -62,7 +62,11 @@
+ 
+ /* First determine if getauxval() is available (OSSL_IMPLEMENT_GETAUXVAL) */
+ 
+-#if defined(__GNUC__) && __GNUC__ >= 2
++/*
++ * Genode: no constructor, the setup runs at the initialization of libcrypto,
++ * when the environment variable OPENSSL_armcap of the libc config is known.
++ */
++#if defined(__GNUC__) && __GNUC__ >= 2 && !defined(__GENODE__)
+ void OPENSSL_cpuid_setup(void) __attribute__((constructor));
+ #endif
+ 
+@@ -78,7 +82,20 @@
+ #define OSSL_IMPLEMENT_GETAUXVAL
+ #endif
+ #endif
+-#if defined(__FreeBSD__) || defined(__OpenBSD__)
++#if defined(__GENODE__)
++/*
++ * Genode has neither the auxiliary vector nor SIGILL for probing the CPU.
++ * Assume the ARMv8-A baseline, Advanced SIMD (NEON). The environment
++ * variable OPENSSL_armcap enables more, e.g. 0x3d for NEON and the Crypto
++ * Extensions AES, PMULL, SHA1, and SHA256.
++ */
++#define OSSL_IMPLEMENT_GETAUXVAL
++
++static unsigned long getauxval(unsigned long key)
++{
++    return key == 16 /* AT_HWCAP */ ? (1ul << 1) /* HWCAP_ASIMD */ : 0ul;
++}
++#elif defined(__FreeBSD__) || defined(__OpenBSD__)
+ #include <sys/param.h>
+ #if (defined(__FreeBSD__) && __FreeBSD_version >= 1200000) || (defined(__OpenBSD__) && OpenBSD >= 202409)
+ #include <sys/auxv.h>

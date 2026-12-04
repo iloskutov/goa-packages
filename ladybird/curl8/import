@@ -1,0 +1,35 @@
+LICENSE   := curl
+VERSION   := 8.23.0
+DOWNLOADS := curl.archive
+
+URL(curl) := https://curl.se/download/curl-$(VERSION).tar.xz
+SHA(curl) := 8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
+DIR(curl) := src/curl
+
+#
+# Only the library: the archive also holds the tool, tests, docs
+#
+TAR_OPT(curl) := --strip-components=1 --wildcards \
+                 'curl-$(VERSION)/lib/*' 'curl-$(VERSION)/include/*' \
+                 'curl-$(VERSION)/COPYING'
+
+#
+# The patches of Ladybird's curl (overlay port of vcpkg)
+#
+PATCHES   := $(addprefix patches/,wake-all-pending-transfers.patch \
+                                  poll-idle-connection-input.patch \
+                                  wait-for-http2-stream-limit.patch \
+                                  genode-no-so-nosigpipe.patch)
+PATCH_OPT := -p1 -d src/curl
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+#
+# The configuration and the build files join the sources
+#
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/

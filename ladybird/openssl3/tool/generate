@@ -1,0 +1,31 @@
+#!/bin/sh
+#
+# Regenerate files/openssl (the files OpenSSL's build generates from
+# templates: configuration headers, provider sources) and files/openssl.mk
+# (the objects of libcrypto and libssl with their flags, and the perlasm
+# rules) from a pristine OpenSSL tree. Run on the host (needs perl, python3):
+#
+#   tool/generate <openssl-3.6.5 source dir>
+#
+
+set -e
+
+PROJECT_DIR=$(realpath "$(dirname "$0")/..")
+SRC_DIR=$(realpath "$1")
+WORK_DIR=$(mktemp -d)
+trap 'rm -rf "$WORK_DIR"' EXIT
+
+CONFIGURE_ARGS="BSD-aarch64 no-module no-dso no-engine no-async \
+                no-tests no-apps no-docs no-afalgeng no-ktls no-secure-memory \
+                enable-ec_nistp_64_gcc_128 --prefix=/ --openssldir=/etc/ssl"
+
+cp -r "$SRC_DIR" "$WORK_DIR/openssl"
+cd "$WORK_DIR/openssl"
+CC=cc perl ./Configure $CONFIGURE_ARGS > /dev/null
+
+# run every generator (the compiler is 'true', the objects are not of interest)
+make -k -j$(nproc) CC=true AR=true RANLIB=true build_generated libcrypto.ld libssl.ld libcrypto.so libssl.so > /dev/null 2>&1 || true
+
+rm -rf "$PROJECT_DIR/files/openssl"
+python3 -I "$PROJECT_DIR/tool/generate.py" "$SRC_DIR" "$WORK_DIR/openssl" \
+        "$PROJECT_DIR/files" "$CONFIGURE_ARGS"

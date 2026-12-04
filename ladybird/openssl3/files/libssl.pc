@@ -1,0 +1,9 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+Name: OpenSSL-libssl
+Description: Secure Sockets Layer and cryptography libraries
+Version: 3.6.5
+Requires.private: libcrypto
+Libs: -l:libssl3.lib.so
+Cflags: -I${includedir}
