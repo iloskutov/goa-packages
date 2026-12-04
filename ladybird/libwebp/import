@@ -1,0 +1,16 @@
+LICENSE   := BSD-3-Clause
+VERSION   := 1.6.0
+DOWNLOADS := libwebp.archive
+
+URL(libwebp) := https://github.com/webmproject/libwebp/archive/refs/tags/v$(VERSION).tar.gz
+SHA(libwebp) := 93a852c2b3efafee3723efd4636de855b46f9fe1efddd607e1f42f60fc8f2136
+DIR(libwebp) := src/libwebp
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/

@@ -1,0 +1,14 @@
+# the headers as libwebp installs them (include/webp/, include/webp/sharpyuv/),
+# and the pkg-config files
+include/webp:libwebp/src/webp/decode.h
+include/webp:libwebp/src/webp/encode.h
+include/webp:libwebp/src/webp/types.h
+include/webp:libwebp/src/webp/demux.h
+include/webp:libwebp/src/webp/mux.h
+include/webp:libwebp/src/webp/mux_types.h
+include/webp/sharpyuv:libwebp/sharpyuv/sharpyuv.h
+include/webp/sharpyuv:libwebp/sharpyuv/sharpyuv_csp.h
+libwebp.pc
+libwebpdemux.pc
+libwebpmux.pc
+libsharpyuv.pc

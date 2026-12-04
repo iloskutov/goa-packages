@@ -1,0 +1,8 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+Name: libavutil
+Description: FFmpeg utility library
+Version: 61.1.102
+Libs: -l:avutil-ladybird.lib.so
+Cflags: -I${includedir}

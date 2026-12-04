@@ -1,0 +1,7 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+Name: wuffs
+Description: Wrangling Untrusted File Formats Safely, single-file C library (wuffs/wuffs-v0.3.c)
+Version: 0.3.5
+Cflags: -I${includedir}

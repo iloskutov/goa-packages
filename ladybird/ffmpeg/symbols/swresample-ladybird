@@ -1,0 +1,23 @@
+swr_alloc T
+swr_alloc_set_opts2 T
+swr_build_matrix2 T
+swr_close T
+swr_config_frame T
+swr_convert T
+swr_convert_frame T
+swr_drop_output T
+swr_ffversion R 21
+swr_free T
+swr_get_class T
+swr_get_delay T
+swr_get_out_samples T
+swr_init T
+swr_inject_silence T
+swr_is_initialized T
+swr_next_pts T
+swr_set_channel_mapping T
+swr_set_compensation T
+swr_set_matrix T
+swresample_configuration T
+swresample_license T
+swresample_version T

@@ -1,0 +1,8 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include/webp
+
+Name: libsharpyuv
+Description: Library for sharp RGB to YUV conversion
+Version: 1.6.0
+Libs: -l:libsharpyuv.lib.so
+Cflags: -I${includedir}

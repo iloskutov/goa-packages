@@ -1,0 +1,21 @@
+LICENSE   := Apache-2.0 OR MIT
+VERSION   := 0.3.5
+DOWNLOADS := wuffs.archive
+
+URL(wuffs) := https://github.com/google/wuffs-mirror-release-c/archive/refs/tags/v$(VERSION).tar.gz
+SHA(wuffs) := bbf18c23f17f335ded7274e9fcfcf9b625226f1e6b3b2943992cf63033bbcda4
+DIR(wuffs) := src/wuffs
+
+# single-file library: wuffs-v0.3.c and the licenses
+TAR_OPT(wuffs) := --strip-components=1 --wildcards \
+                  'wuffs-mirror-release-c-$(VERSION)/release/c/wuffs-v0.3.c' \
+                  'wuffs-mirror-release-c-$(VERSION)/LICENSE*'
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/

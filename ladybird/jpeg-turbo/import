@@ -1,0 +1,18 @@
+LICENSE   := IJG AND BSD-3-Clause AND Zlib
+VERSION   := 3.2.1
+DOWNLOADS := jpeg-turbo.archive
+
+URL(jpeg-turbo) := https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/$(VERSION)/libjpeg-turbo-$(VERSION).tar.gz
+SHA(jpeg-turbo) := c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f
+DIR(jpeg-turbo) := src/jpeg-turbo
+TAR_OPT(jpeg-turbo) := --strip-components=1 --exclude='*/testimages' --exclude='*/java' \
+                       --exclude='*/doc' --exclude='*/fuzz'
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/

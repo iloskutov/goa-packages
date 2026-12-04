@@ -1,0 +1,44 @@
+LICENSE   := LGPL-2.1
+VERSION   := 9.0.2
+DOWNLOADS := ffmpeg.archive
+
+URL(ffmpeg) := https://ffmpeg.org/releases/ffmpeg-$(VERSION).tar.xz
+SHA(ffmpeg) := 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
+DIR(ffmpeg) := src/ffmpeg
+
+#
+# Only what configure and the Makefile need for libavutil, libavcodec, and
+# libswresample: the archive also holds the other libraries, the programs,
+# docs, and test data (90 MiB). configure reads the component lists of the
+# other libraries, libavcodec includes headers of libavformat, and the
+# top-level Makefile includes the Makefiles of the tools, docs, and tests.
+#
+TAR_OPT(ffmpeg) := --strip-components=1 --wildcards \
+                   'ffmpeg-$(VERSION)/configure' 'ffmpeg-$(VERSION)/Makefile' \
+                   'ffmpeg-$(VERSION)/VERSION' 'ffmpeg-$(VERSION)/RELEASE' \
+                   'ffmpeg-$(VERSION)/LICENSE.md' 'ffmpeg-$(VERSION)/COPYING.LGPLv2.1' \
+                   'ffmpeg-$(VERSION)/ffbuild/*' 'ffmpeg-$(VERSION)/compat/*' \
+                   'ffmpeg-$(VERSION)/libavutil/*' 'ffmpeg-$(VERSION)/libavcodec/*' \
+                   'ffmpeg-$(VERSION)/libswresample/*' \
+                   'ffmpeg-$(VERSION)/libavformat/allformats.c' \
+                   'ffmpeg-$(VERSION)/libavformat/*.h' \
+                   'ffmpeg-$(VERSION)/libavformat/protocols.c' \
+                   'ffmpeg-$(VERSION)/libavdevice/alldevices.c' \
+                   'ffmpeg-$(VERSION)/libavfilter/allfilters.c' \
+                   'ffmpeg-$(VERSION)/tools/Makefile' 'ffmpeg-$(VERSION)/fftools/Makefile' \
+                   'ffmpeg-$(VERSION)/fftools/resources/Makefile' \
+                   'ffmpeg-$(VERSION)/doc/Makefile' 'ffmpeg-$(VERSION)/doc/examples/Makefile' \
+                   'ffmpeg-$(VERSION)/tests/Makefile' 'ffmpeg-$(VERSION)/tests/fate/*' \
+                   'ffmpeg-$(VERSION)/tests/api/Makefile' 'ffmpeg-$(VERSION)/tests/checkasm/Makefile'
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+#
+# The build files join the sources
+#
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/

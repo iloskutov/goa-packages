@@ -1,0 +1,4 @@
+# header-only (single-file library): include/wuffs/wuffs-v0.3.c like
+# Ladybird's vcpkg port installs it, and a pkg-config file
+include/wuffs:wuffs/release/c/wuffs-v0.3.c
+wuffs.pc

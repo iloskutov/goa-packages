@@ -1,0 +1,6 @@
+include/libavutil:install/include/libavutil/
+include/libavcodec:install/include/libavcodec/
+include/libswresample:install/include/libswresample/
+libavutil-ladybird.pc
+libavcodec-ladybird.pc
+libswresample-ladybird.pc

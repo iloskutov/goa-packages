@@ -1,0 +1,7 @@
+# the headers of the libjpeg API as libjpeg-turbo installs them (jconfig.h
+# is generated), and the pkg-config file
+include:include/jpeglib.h
+include:include/jconfig.h
+include:include/jmorecfg.h
+include:include/jerror.h
+libjpeg-turbo.pc

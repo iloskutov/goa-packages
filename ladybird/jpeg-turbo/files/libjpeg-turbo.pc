@@ -1,0 +1,12 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+#
+# Upstream's libjpeg.pc, renamed because Genode's API 'jpeg' (IJG libjpeg 9)
+# has a libjpeg.pc
+#
+Name: libjpeg
+Description: A SIMD-accelerated JPEG codec that provides the libjpeg API
+Version: 3.2.1
+Libs: -l:jpeg-turbo.lib.so
+Cflags: -I${includedir}

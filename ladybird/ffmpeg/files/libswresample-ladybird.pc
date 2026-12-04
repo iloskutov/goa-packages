@@ -1,0 +1,8 @@
+depot_api_dir=DEPOT_API_DIR
+includedir=${depot_api_dir}/include
+
+Name: libswresample
+Description: FFmpeg audio resampling library
+Version: 7.1.102
+Libs: -l:swresample-ladybird.lib.so
+Cflags: -I${includedir}
