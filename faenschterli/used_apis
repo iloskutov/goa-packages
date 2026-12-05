@@ -9,3 +9,4 @@ _/api/timer_session
 _/api/report_session
 _/api/lvgl
 _/api/telephony
+_/api/rtc_session

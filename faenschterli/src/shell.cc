@@ -61,6 +61,7 @@
 #include <gui_session/connection.h>
 #include <libc/component.h>
 #include <os/reporter.h>
+#include <rtc_session/connection.h>
 #include <contacts/rom.h>
 #include <util/color.h>
 
@@ -248,6 +249,20 @@ static void _app_event(lv_event_t *e)
 struct Faenschterli::Status_bar : Lvgl_genode::Window::Ui
 {
 	lv_obj_t *_title = nullptr, *_network = nullptr, *_bars[4] { }, *_bell = nullptr;
+	lv_obj_t *_clock = nullptr;
+
+	/* the time of the RTC, hours and minutes (UTC until a time zone is set) */
+	unsigned _hour = 0, _minute = 0;
+	bool     _time_valid = false;
+
+	void clock(Rtc::Timestamp const &ts)
+	{
+		if (_time_valid && ts.hour == _hour && ts.minute == _minute)
+			return;
+		_hour = ts.hour; _minute = ts.minute; _time_valid = true;
+		if (_clock)
+			lv_label_set_text_fmt(_clock, "%02u:%02u", _hour, _minute);
+	}
 
 	unsigned _notes = 0;
 
@@ -287,6 +302,11 @@ struct Faenschterli::Status_bar : Lvgl_genode::Window::Ui
 		lv_obj_set_scrollable(screen, false);
 
 		lv_obj_set_style_text_font(screen, &lv_font_montserrat_48, 0);
+
+		_clock = lv_label_create(screen);
+		lv_label_set_text(_clock, "");
+		if (_time_valid)
+			lv_label_set_text_fmt(_clock, "%02u:%02u", _hour, _minute);
 
 		_title = lv_label_create(screen);
 		lv_label_set_text(_title, _text.string());
@@ -955,6 +975,17 @@ struct Faenschterli::Main : Action
 	Lvgl_genode::Runtime _runtime { _env };
 
 	Status_bar _status  { };
+
+	/* the clock of the status bar, from the RTC each second */
+	Rtc::Connection _rtc { _env };
+
+	lv_timer_t *_clock_timer = nullptr;
+
+	static void _clock_tick(lv_timer_t *t)
+	{
+		Main &main = *(Main *)lv_timer_get_user_data(t);
+		main._status.clock(main._rtc.current_time());
+	}
 	Button_bar _buttons { *this };
 	Pages      _pages   { *this, _catalog };
 
@@ -1506,6 +1537,8 @@ struct Faenschterli::Main : Action
 	{
 		_notification_timer = _one_shot(_notification_timeout, *this);
 		_volume_timer       = _one_shot(_volume_timeout,       *this);
+		_clock_timer        = lv_timer_create(_clock_tick, 1000, this);
+		_status.clock(_rtc.current_time());
 
 		_window_list.sigh(_window_list_handler);
 		_catalog_rom.sigh(_catalog_handler);

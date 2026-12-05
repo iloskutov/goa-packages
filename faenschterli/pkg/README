@@ -11,7 +11,9 @@ apps as 'apps', for the system to start them. The ROMs 'notifications',
 depends on no service of a pkg or driver, an empty channel (no telephony)
 shows nothing. The Settings app asks MüesliOS's manager Chacheli through
 its channels 'settings', 'settings_answer' and 'settings_request', which
-the install grants as a permission.
+the install grants as a permission. The status bar shows the time of the
+RTC ('rtc'): an install of a version before 2026-12-05 has no route for it,
+and the shell stops at its start; install the pkg anew.
 
 The GUI server's session 'focus' is the keyboard focus of the desktop,
 the global volume keys go to the session '<pkg> -> faenschterli -> keys'.

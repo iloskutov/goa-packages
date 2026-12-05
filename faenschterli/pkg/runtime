@@ -4,6 +4,7 @@ runtime | ram: 296M | caps: 1800 | binary: init
   + gui
   + event
   + timer
+  + rtc
   + rom    | label: catalog
   + rom    | label: notifications
   + rom    | label: call_state
@@ -46,6 +47,7 @@ runtime | ram: 296M | caps: 1800 | binary: init
     + service Gui
     + service Event
     + service Timer
+    + service Rtc
     + service Report
 
   + default-route
