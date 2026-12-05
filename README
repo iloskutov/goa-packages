@@ -40,25 +40,43 @@ a Goa project, some are grouped in a directory:
 
 The other directories:
 
-:depot: The public key and the download location of the depot user.
-:tool:  'publish_depot' regenerates the depot and pushes it.
+:depot: The public key and the download location of the published depot.
+:tool:  'publish_depot' regenerates the published depot and pushes it.
 
 
 Depot
 ~~~~~
 
-The archives are published under the depot user 'iloskutov_pixel7':
+The archives are those of the depot user 'iloskutov_pixel7', for arm_v8a. While
+the projects are in heavy development, the depot is not published: build it on
+the PC and serve it in the local network. The tool 'mueslios_depot' of the
+repository 'repos/muesli' of the Genode tree does both. From the Genode
+directory, after exporting the projects (see "Adding a package to the depot"):
+
+! BOARD=google_pixel7 repos/muesli/tool/mueslios_depot build
+! SERVE_BIND=0.0.0.0 repos/muesli/tool/mueslios_depot serve
+
+It signs the pkgs of the projects it lists ('goa_pkgs'), with the Genode archives
+they need, with a throwaway key of its own and serves them on port 8580. The
+phone adds the depot with that key:
+
+! adb push build/arm_v8a/var/mueslios_depot/mueslitest.pubkey /data/
+! K=/data/mueslitest.pubkey
+! adb shell lf depot add iloskutov_pixel7 http://<pc>:8580 --pubkey $K
+! adb shell lf depot add genodelabs http://<pc>:8580 --pubkey $K
+
+The depot published before, no longer updated:
 
 :URL:          https://iloskutov.github.io/depot-pixel
 :Fingerprint:  5FE638DC1D398C533B6D09CFD14699FA22B15CAA
-:Architecture: arm_v8a
 
 
 Using the depot in a Genode tree
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The depot tools need the public key and the URL in a repository of the tree, Goa
-needs them in the depot directory. From the Genode directory:
+For a published depot, the depot tools need the public key and the URL in a
+repository of the tree, Goa needs them in the depot directory. From the Genode
+directory:
 
 ! U=iloskutov_pixel7
 ! mkdir -p repos/muesli/sculpt/depot/$U depot/$U
@@ -179,6 +197,8 @@ certificate of the server, trust comes from the signatures.
 
 Regenerating and pushing the depot
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Not used while the depot is served in the local network only (see "Depot").
 
 The script 'tool/publish_depot' does all of the above for the projects it lists in
 'PROJECTS', a new project must be added there. It expects the repository of the
