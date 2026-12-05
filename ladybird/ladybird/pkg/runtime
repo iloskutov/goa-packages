@@ -1,0 +1,121 @@
+runtime | ram: 2G | caps: 4000 | binary: ladybird
++ requires
+  + gui
+  + timer
+  + rtc
+  + nic
+  + rm
+  + file_system | label: profile | writeable: yes
++ content
+  + rom ld.lib.so
+  + rom ladybird
+  + rom liblagom-ak.so
+  + rom liblagom-audio.so
+  + rom liblagom-camera.so
+  + rom liblagom-compositing.so
+  + rom liblagom-core.so
+  + rom liblagom-crypto.so
+  + rom liblagom-database.so
+  + rom liblagom-devtools.so
+  + rom liblagom-dns.so
+  + rom liblagom-filesystem.so
+  + rom liblagom-gc.so
+  + rom liblagom-gfx.so
+  + rom liblagom-http.so
+  + rom liblagom-imagedecoderclient.so
+  + rom liblagom-imagedecoders.so
+  + rom liblagom-ipc.so
+  + rom liblagom-media.so
+  + rom liblagom-mediaclient.so
+  + rom liblagom-mediacodecs.so
+  + rom liblagom-platformfeatures.so
+  + rom liblagom-regex.so
+  + rom liblagom-requests.so
+  + rom liblagom-sandbox.so
+  + rom liblagom-syntax.so
+  + rom liblagom-textcodec.so
+  + rom liblagom-threading.so
+  + rom liblagom-unicode.so
+  + rom liblagom-url.so
+  + rom liblagom-wakelock.so
+  + rom liblagom-web.so
+  + rom liblagom-webcommon.so
+  + rom liblagom-webrtcclient.so
+  + rom liblagom-websocket.so
+  + rom liblagom-webview.so
+  + rom liblagom-xml.so
+  + rom libc.lib.so
+  + rom libm.lib.so
+  + rom stdcxx.lib.so
+  + rom zlib.lib.so
+  + rom libpng.lib.so
+  + rom vfs.lib.so
+  + rom vfs_pipe.lib.so
+  + rom vfs_lxip.lib.so
+  + rom lxip.lib.so
+  + rom vfs_jitterentropy.lib.so
+  + rom vfs_import.lib.so
+  + rom lvgl.lib.so
+  + rom inproc_unix.lib.so
+  + rom icuuc.lib.so
+  + rom icui18n.lib.so
+  + rom harfbuzz.lib.so
+  + rom simdutf.lib.so
+  + rom simdjson.lib.so
+  + rom zmij.lib.so
+  + rom sqlite3.lib.so
+  + rom jpeg-turbo.lib.so
+  + rom libsharpyuv.lib.so
+  + rom libwebp.lib.so
+  + rom libwebpdemux.lib.so
+  + rom libwebpmux.lib.so
+  + rom freetype213.lib.so
+  + rom skia.lib.so
+  + rom libcrypto3.lib.so
+  + rom libssl3.lib.so
+  + rom libcurl8.lib.so
+  + rom libpsl.lib.so
+  + rom avutil-ladybird.lib.so
+  + rom avcodec-ladybird.lib.so
+  + rom swresample-ladybird.lib.so
+  + rom icudt78l.dat
+  + rom lagom.tar
+  + rom fonts.tar
+  + rom ca-certificates.crt
++ config
+  + arg | value: ladybird
+  + arg | value: --headless=platform
+  + arg | value: --device-pixel-ratio=2.5
+  + arg | value: --profile-path=/data/ladybird
+  + arg | value: about:newtab
+  + env | key: HOME | value: /home
+  + env | key: XDG_DOWNLOAD_DIR | value: /downloads
+  + ui | toolbar_height: 104 | tab_height: 88 | font_size: 48 | navigation: menu
+  + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc | rng: /dev/random | pipe: /dev/pipe | socket: /socket
+  + pthread | placement: all-cpus
+  + vfs
+    + dir dev
+      + log
+      + null
+      + zero
+      + rtc
+      + jitterentropy random
+      + dir pipe | + pipe
+    + dir socket | + lxip | dhcp: yes
+    + dir tmp       | + ram
+    + dir home      | + ram
+    + dir data      | + fs | label: profile -> /
+    + dir downloads | + ram
+    + dir share
+      + dir icu   | + rom icudt78l.dat
+      + dir Lagom | + tar lagom.tar
+    + dir usr | + dir share | + dir fonts | + tar fonts.tar
+    + dir etc | + dir ssl | + dir certs | + rom ca-certificates.crt
+    . the settings of a new profile: DuckDuckGo for searches; the import
+    . keeps the file of a profile that has one
+    + import
+      + dir data
+        + dir ladybird
+          + dir config
+            + inline Settings.json | : {"searchEngine": {"engine": "DuckDuckGo"}}
+-

@@ -1,0 +1,16 @@
+Ladybird: the web browser with a user interface of LVGL
+
+The web browser Ladybird as one component: its helper processes are
+threads of it. Tabs, the toolbar with the location, the app menu, context
+menus, find, zoom. Pages render on the CPU (Skia), at a device pixel ratio
+of 2.5 for the phone's screen. JavaScript, CSS, images (PNG, JPEG, WebP,
+GIF), media in software (FFmpeg's VP8/VP9/Theora, Vorbis/Opus/FLAC/MP3),
+TLS with the root certificates of Mozilla.
+
+Network: a NIC session, DHCP by the lxIP plugin of the libc (Linux's
+TCP/IP). No sound yet: the config has no '<audio/>'.
+
+The profile (settings, history, cookies, caches) is the directory
+'ladybird' of the file system "profile", which keeps it across restarts.
+A new profile starts with DuckDuckGo as search engine. Downloads stay in
+RAM.
