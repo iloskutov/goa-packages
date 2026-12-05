@@ -1,0 +1,194 @@
+Ladybird on Genode
+
+The web browser Ladybird (https://github.com/LadybirdBrowser/ladybird) as Goa
+projects, with a user interface written with LVGL instead of Qt, and the
+libraries it needs, which Genode lacks or has in versions too old. It runs on
+Genode on Linux (base-linux) on arm64; the target is the Google Pixel 7.
+
+:ladybird:   The browser, see below.
+:inproc_unix: Unix-domain sockets between the threads of one component, the
+             IPC of Ladybird's processes, which are threads on Genode.
+:vfs_pipe-ladybird: Genode's pipe plugin of the VFS (repos/gems), which
+             destroys a pipe in a signal handler of its own: closing the
+             last end of a pipe from a job of the libc's monitor, during
+             the dispatch of the pipe's I/O signal, deadlocked.
+:curl8, fast_float, ffmpeg, freetype213, harfbuzz, icu, jpeg-turbo, libpsl,
+ libwebp, llvm-libc, openssl3, simdjson, simdutf, skia, sqlite3, wuffs, zmij:
+             The libraries, each an import of its upstream release.
+:test-*:     Tests of the libraries and of Rust's std on Genode.
+:tool:       'cargo_crates' generates the import of Rust crates.
+
+
+Prerequisites
+~~~~~~~~~~~~~
+
+* Goa from 'https://github.com/iloskutov/goa', branch 'ladybird', which adds:
+  - the config variable 'rust_toolchain': a rustup toolchain (e.g. 1.98.0),
+    which a build sees in its sandbox at the path of the environment variable
+    'RUST_TOOLCHAIN_DIR';
+  - the config variable 'incremental_build' (0 or 1), which keeps the build
+    directory of a 'make' project when the make command or link spec changes,
+    for a project whose build system tracks changed flags itself (Ladybird's
+    CMake with ninja).
+* The Genode tool chain 25.05, and clang (23) in '/usr/lib/llvm/<version>/bin'
+  of the host.
+* rustup with the toolchain 1.98.0 and its component 'rust-src':
+  ! rustup toolchain install 1.98.0 --component rust-src
+* On the host: 'cmake', 'ninja', 'python3'.
+* The project 'lvgl' of this repository exported (for its API).
+
+Run Goa from the directory of the repository and name a project with '-C':
+
+! goa export --depot-overwrite -C ladybird/icu
+
+The libraries go first, in the order of their dependencies, then 'ladybird':
+
+! fast_float simdutf simdjson wuffs zmij llvm-libc sqlite3 jpeg-turbo libwebp
+! freetype213 harfbuzz icu openssl3 libpsl curl8 ffmpeg skia inproc_unix
+! vfs_pipe-ladybird
+
+
+Conventions of the projects
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* A library project imports the upstream release ('import', with the SHA256),
+  copies its own build files from 'files/' into 'src/' at the import (like
+  'lvgl'), and builds with 'make' (a 'make_args' file, possibly empty, selects
+  the build system). Goa provides CC, CXX, CPPFLAGS, CFLAGS, CXXFLAGS. C and
+  C++ libraries are built with the Genode tool chain (GCC).
+* Shared libraries are named '<name>.lib.so'. Where Genode has a library of
+  the same name in an older version, the name carries the major version (e.g.
+  'libcrypto3.lib.so').
+* The API archive holds the headers under 'include/' as upstream installs them
+  (so '#include <unicode/uchar.h>' works with '-I<api>/include'), a pkg-config
+  file '<name>.pc' with 'DEPOT_API_DIR' (see Goa's 'doc/pkg-config.txt'), and
+  the file of the ABI symbols in 'symbols/' ('goa extract-abi-symbols',
+  reviewed).
+* Data files a library needs at run time (e.g. ICU's data) are a raw archive of
+  the project ('raw/').
+* What an import generates is the same at each import (e.g. the built-in list
+  of 'libpsl' gets the date of its revision).
+
+
+The project 'ladybird'
+~~~~~~~~~~~~~~~~~~~~~~
+
+The import takes Ladybird at the revision of 'VERSION', the HSTS preload list
+of Chromium at a fixed revision, and the Rust crates of 'crates.mk'. The
+changes of Ladybird for Genode are the patches of 'patches/':
+
+:platform:     AK_OS_GENODE and what Genode's libc lacks or does otherwise
+               (stack bounds, thread IDs, an allocator with a size header,
+               mmap without MAP_NORESERVE, the user agent), and reservations
+               of address space that fit in the 256 GiB of a component on
+               base-hw: the GC's cage of 32 GiB, work zones of 2 GiB.
+:build:        The CMake build for Genode: the helper processes, no LibTest,
+               LibGamepad, AVIF, the audio back end, the UI directory.
+:optional_dependencies: What this build lacks: AVIF, PDF.js (PDFs are
+               downloaded), HTTP/3 (alternative services are left alone), the
+               VideoDecoderServer.
+:processes_as_threads: The helper processes are threads of one component:
+               state per process, one WebContent for all tabs, one
+               RequestServer.
+:platform_ui:  A user interface in the Hub ('--headless=platform', see
+               WebView::Application::PlatformUI).
+
+The new files of Ladybird for Genode are in 'files/ladybird/' (the user
+interface 'UI/Genode', the processes as threads, the audio output, no
+OpenGL), the build files in 'files/' ('Makefile', 'genode/'). Ladybird is
+compiled with clang for Genode ('--target=aarch64-none-elf -femulated-tls',
+Genode's libc and libstdc++ headers), because it needs a newer compiler than
+GCC 14 of the tool chain; the libraries are linked to it as shared libraries.
+Its Rust crates are built with cargo, offline, from 'src/rust-vendor', and
+Rust's std from source for Genode ('-Z build-std', with RUSTC_BOOTSTRAP=1).
+
+Ladybird's 'uint64_t' is 'unsigned long' (see 'genode_override' in
+'ladybird/files/Makefile'), Genode's headers say 'unsigned long long'. C++
+functions of the GCC-built libraries with 'uint64_t' in their signature thus
+have a second name for Ladybird ('--defsym' aliases in the Makefiles of 'zmij'
+and 'icu', both in their 'symbols/').
+
+For a new revision of Ladybird or a new 'rust_toolchain', 'crates.mk' is
+generated anew from Ladybird's Cargo.lock and the toolchain's
+'lib/rustlib/src/rust/library/Cargo.lock':
+
+! ladybird/tool/cargo_crates --dir src/rust-vendor <ladybird>/Cargo.lock \
+!   <toolchain>/lib/rustlib/src/rust/library/Cargo.lock > ladybird/ladybird/crates.mk
+
+
+Media
+~~~~~
+
+Audio and video play in software: the MediaServer (demuxing, FFmpeg's
+decoders VP8/VP9/Theora, Vorbis/Opus/FLAC/MP3/PCM) and the AudioServer
+(mixing) are threads of the component like the other services. The
+AudioServer plays through the Play sessions "left" and "right" of the
+component (48 kHz, 10 ms periods, 'UI/Genode/PlayOutput.cpp'), if the config
+has an '<audio/>' node, else into nothing.
+
+The output keeps its Play sessions going with silence while nothing plays
+(the mixer learns the period of a client anew after a stop), and starts to
+play once it holds 20 ms (a playback starts with less than a period ready).
+
+A page plays audibly only after the user's input (Ladybird's autoplay policy).
+There is no VideoDecoderServer (hardware decoding). No AV1 (dav1d),
+H.264/AAC. The curl has no HTTP/3.
+
+
+The user interface
+~~~~~~~~~~~~~~~~~~
+
+'UI/Genode' replaces the Qt UI with LVGL:
+
+* Tabs (new, close, switch; links and windows a page opens become tabs),
+  back/forward/reload/home, the location with suggestions from the addresses of
+  the session, an app menu (zoom, find, page source, settings, about).
+* Context menus of the page, of links and of images; cut/copy/paste.
+* The page's dialogs: alert, confirm, prompt, leaving a page, the dropdown of
+  a select element, and simple pickers of colors, dates and files (a path).
+* Find in page, zoom, the address of a hovered link, tooltips, the pointer's
+  shape over the page, favicons.
+* Keys: Ctrl+L/F6 location, Ctrl+T/W new/close tab, Ctrl+Tab and Ctrl+1-9
+  switch tabs, Ctrl+F/F3 find, Ctrl+Plus/Minus/0 zoom, Ctrl+U source,
+  Alt+Left/Right, Alt+Home, F5/Ctrl+R, Ctrl+C/X/V/A.
+* Downloads go to '$XDG_DOWNLOAD_DIR' (else '$HOME/Downloads'); the window
+  tells when one is done.
+
+The '<ui>' node of the config: 'toolbar_height', 'tab_height', 'font_size',
+'home' (the home page, else the new tab page of the settings),
+'navigation' ("menu": back, forward, reload, and home in the app menu
+instead of the toolbar, as on the phone), 'clipboard' (reports
+"clipboard", pastes the ROM "clipboard"), and 'pointer_shapes' (reports
+"shape" for the pointer component).
+
+On a touchscreen, a drag of the page scrolls it, a touch that does not move
+clicks. Closing the last tab opens a new one.
+
+The tabs are the browser's platform UI in the Hub ('--headless=platform').
+All tabs are pages of one WebContent (the IPC message 'create_top_level_page'
+opens one in it).
+
+
+Known limitations
+~~~~~~~~~~~~~~~~~
+
+* One component: the helper processes are threads, so there is no site
+  isolation (one WebContent for all tabs: LibWeb's state is per process)
+  and no sandbox.
+* Threads of Genode have at most 1 MiB of stack (Ladybird wants 8 MiB), so
+  deeply recursive JavaScript ends with "RangeError: Call stack size limit
+  exceeded". LibJS reserves 128 KiB of stack for compiling a function on
+  Genode (Rust's cfg(genode)) instead of 1 MiB.
+* The clipboard carries text up to 2 KiB.
+* No WebGL, AVIF/AV1, H.264/AAC.
+* Rust's std detects the features of the CPU by reading its ID registers
+  ('mrs' at EL0), which the kernel has to emulate: base-hw does so on arm_v8
+  with the commit "hw: emulate the ID registers for user code on arm_v8" of
+  https://github.com/iloskutov/genode (branch pixel7); without it, the
+  thread that decodes a PNG image dies.
+* Rust's std refers to some functions Genode's libc lacks (preadv, linkat,
+  _Unwind_*...), which Ladybird does not call.
+* The libc's poll of sockets crashes on a negative or closed descriptor;
+  inproc_unix passes only valid ones to it, and closes a descriptor some poll
+  waits for when the poll returns. Libraries that call poll themselves (curl)
+  are not covered.

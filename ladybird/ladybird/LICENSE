@@ -1,0 +1,3 @@
+BSD-2-Clause: Ladybird (https://github.com/LadybirdBrowser/ladybird, LICENSE in the
+imported sources); the Rust crates under their licenses (src/rust-vendor);
+MIT: the files of this project, see their headers.

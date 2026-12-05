@@ -1,0 +1,82 @@
+diff --git a/Libraries/LibGfx/ImageFormats/ImageDecoder.cpp b/Libraries/LibGfx/ImageFormats/ImageDecoder.cpp
+index 9ff92c6b..d6be04b1 100644
+--- a/Libraries/LibGfx/ImageFormats/ImageDecoder.cpp
++++ b/Libraries/LibGfx/ImageFormats/ImageDecoder.cpp
+@@ -4,7 +4,9 @@
+  * SPDX-License-Identifier: BSD-2-Clause
+  */
+ 
+-#include <LibGfx/ImageFormats/AVIFLoader.h>
++#if !defined(AK_OS_GENODE) // no port of libavif
++#    include <LibGfx/ImageFormats/AVIFLoader.h>
++#endif
+ #include <LibGfx/ImageFormats/BMPLoader.h>
+ #include <LibGfx/ImageFormats/GIFLoader.h>
+ #include <LibGfx/ImageFormats/ICOLoader.h>
+@@ -31,7 +33,9 @@ static ErrorOr<OwnPtr<ImageDecoderPlugin>> probe_and_sniff_for_appropriate_plugi
+         { JPEGXLImageDecoderPlugin::sniff, JPEGXLImageDecoderPlugin::create },
+         { PNGImageDecoderPlugin::sniff, PNGImageDecoderPlugin::create },
+         { WebPImageDecoderPlugin::sniff, WebPImageDecoderPlugin::create },
++#if !defined(AK_OS_GENODE)
+         { AVIFImageDecoderPlugin::sniff, AVIFImageDecoderPlugin::create }
++#endif
+     };
+ 
+     for (auto& plugin : s_initializers) {
+diff --git a/Libraries/LibWebView/NavigationLoader.cpp b/Libraries/LibWebView/NavigationLoader.cpp
+index 47e709a6..3340657d 100644
+--- a/Libraries/LibWebView/NavigationLoader.cpp
++++ b/Libraries/LibWebView/NavigationLoader.cpp
+@@ -8,6 +8,7 @@
+ #include <LibCore/Directory.h>
+ #include <LibCore/EventLoop.h>
+ #include <LibCore/File.h>
++#include <LibCore/Resource.h>
+ #include <LibHTTP/HeaderList.h>
+ #include <LibRequests/Request.h>
+ #include <LibRequests/RequestClient.h>
+@@ -123,6 +124,11 @@ Optional<NavigationLoader::ResponseDocument> NavigationLoader::response_document
+ //     Sniffing in a browsing context computes one only if the supplied type is one, or is undefined or unknown.
+ bool NavigationLoader::response_may_be_shown_in_the_pdf_viewer() const
+ {
++    // The viewer is PDF.js, which a build may lack (it is a dependency of its own). Without it, a PDF is downloaded.
++    static bool const pdf_viewer_is_installed = !Core::Resource::load_from_uri("resource://ladybird/pdfjs/web/viewer.html"sv).is_error();
++    if (!pdf_viewer_is_installed)
++        return false;
++
+     auto const* navigation_params = result().navigation_params.get_pointer<Web::HTML::NavigationParamsDescriptor>();
+     if (!navigation_params)
+         return false;
+diff --git a/Services/MediaServer/main.cpp b/Services/MediaServer/main.cpp
+index 5e150bbc..71e9eac7 100644
+--- a/Services/MediaServer/main.cpp
++++ b/Services/MediaServer/main.cpp
+@@ -87,9 +87,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
+     Audio::ClientConnection::set_transport_factory([client] {
+         return client->request_audio_server_transport();
+     });
++#if !defined(AK_OS_GENODE)
+     Media::RemoteVideoDecoder::set_server_broker(
+         [client](auto callback) { client->request_video_decoder_server_transport(move(callback)); },
+         [client] { client->report_unresponsive_video_decoder_server(); });
++#endif
++    // On Genode there is no VideoDecoderServer (hardware decoders) to reach, so the decoders are FFmpeg's in this
++    // process. Its broker's state is one for all MediaServers there, which are threads of one component.
+ 
+     if (stats_log)
+         stats_log->start_sampling();
+diff --git a/Services/RequestServer/Request.cpp b/Services/RequestServer/Request.cpp
+index c8604cda..b5c6e908 100644
+--- a/Services/RequestServer/Request.cpp
++++ b/Services/RequestServer/Request.cpp
+@@ -1323,7 +1323,9 @@ void Request::handle_dns_lookup_state()
+     // A client configured to use a proxy for a given request SHOULD NOT directly connect to an alternative service for
+     // this request, but instead route it through that proxy.
+     m_alternative_service.clear();
+-    if (!m_proxy.has_value() && !m_alternative_services_disabled && m_type != RequestType::Connect && m_url.scheme() == "https"sv) {
++    // The alternatives are HTTP/3 endpoints, which a curl without HTTP/3 cannot reach.
++    static bool const curl_supports_http3 = curl_version_info(CURLVERSION_NOW)->features & CURL_VERSION_HTTP3;
++    if (curl_supports_http3 && !m_proxy.has_value() && !m_alternative_services_disabled && m_type != RequestType::Connect && m_url.scheme() == "https"sv) {
+         m_alternative_service = AlternativeServiceCache::the().find(m_client->is_private(), m_url, UnixDateTime::now());
+         if (m_alternative_service.has_value() && !can_pin_host_in_curl_resolve_list(connect_host()))
+             m_alternative_service.clear();

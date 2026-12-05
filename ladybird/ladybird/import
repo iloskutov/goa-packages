@@ -1,0 +1,78 @@
+LICENSE   := BSD-2-Clause
+VERSION   := 1285803ec3bedd34a7428baf6a81dc31fdf67b5d
+DOWNLOADS := ladybird.archive hsts.file cacert.file fonts.archive
+
+#
+# Ladybird at the ported revision
+#
+URL(ladybird)     := https://github.com/LadybirdBrowser/ladybird/archive/$(VERSION).tar.gz
+NAME(ladybird)    := ladybird-$(VERSION).tar.gz
+SHA(ladybird)     := 81de06561f8cca4217300d54edc930d46bdd1c3a295337f678e778ef2af91158
+DIR(ladybird)     := src/ladybird
+TAR_OPT(ladybird) := --strip-components=1
+
+#
+# The HSTS preload list, which Ladybird's CMake downloads from Chromium's main
+# branch, at the last revision that changed it before this port
+#
+HSTS_REV   := 7792218f5ab155a10b702ffc4e12a9f6f5c13ba0
+URL(hsts)  := https://raw.githubusercontent.com/chromium/chromium/$(HSTS_REV)/net/http/transport_security_state_static.json
+SHA(hsts)  := fafed0c6c578cd51575a9808137db1268b44c55b31b41dd5a1ff1d5b8e475018
+NAME(hsts) := src/caches/HSTSPreload/transport_security_state_static.json
+
+#
+# The root certificates of TLS: the bundle of Mozilla's, as curl publishes it
+#
+CACERT_DATE  := 2026-12-03
+URL(cacert)  := https://curl.se/ca/cacert-$(CACERT_DATE).pem
+SHA(cacert)  := e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12
+NAME(cacert) := raw/ca-certificates.crt
+
+#
+# The fonts of the pages: Liberation Sans, Serif, and Mono
+#
+FONTS_VERSION := 2.1.5
+URL(fonts)     := https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-$(FONTS_VERSION).tar.gz
+SHA(fonts)     := 7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0
+DIR(fonts)     := fonts/liberation-fonts
+TAR_OPT(fonts) := --strip-components=1 --wildcards '*.ttf' '*/LICENSE'
+
+#
+# The Rust crates of Ladybird and of Rust's std (built from source for
+# Genode), for cargo's vendor directory src/rust-vendor, see tool/cargo_crates
+#
+include $(REP_DIR)/crates.mk
+
+#
+# The changes of Ladybird for Genode
+#
+PATCHES   := $(addprefix patches/,platform.patch build.patch \
+                                  optional_dependencies.patch \
+                                  processes_as_threads.patch platform_ui.patch)
+PATCH_OPT := -p1 -d src/ladybird
+
+HASH_INPUT += $(shell find $(REP_DIR)/files -type f)
+
+#
+# The files of the port join the sources: the build files (Makefile, genode/)
+# and Ladybird's new files for Genode (ladybird/: the user interface UI/Genode,
+# the helper processes as threads, the audio output, no OpenGL). Each crate
+# gets the checksum file of cargo's vendor directory.
+#
+# The raw archive holds what the browser reads at run time: its resources
+# (lagom.tar of Base/res, mounted at /share/Lagom), the fonts (fonts.tar, at
+# /usr/share/fonts), and the root certificates. The tar archives are the same
+# at each import (sorted, without owners and times).
+#
+TAR_FIXED := tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf
+
+ifeq ($(filter %print_hash.mk,$(MAKEFILE_LIST)),)
+default: own_files
+endif
+
+own_files: $(DOWNLOADS)
+	@cp -r $(REP_DIR)/files/* src/
+	@$(TAR_FIXED) raw/lagom.tar -C src/ladybird/Base/res .
+	@$(TAR_FIXED) raw/fonts.tar -C fonts liberation-fonts
+	@$(foreach C,$(CRATES),printf '{"files":{},"package":"%s"}' $(CRATE_SHA($C)) \
+	                         > src/rust-vendor/$C/.cargo-checksum.json;)

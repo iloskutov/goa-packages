@@ -1,0 +1,360 @@
+diff --git a/Libraries/LibAudio/AudioDevices.cpp b/Libraries/LibAudio/AudioDevices.cpp
+index a1a07d96..74287d0c 100644
+--- a/Libraries/LibAudio/AudioDevices.cpp
++++ b/Libraries/LibAudio/AudioDevices.cpp
+@@ -8,12 +8,20 @@
+ #include <LibAudio/ClientConnection.h>
+ #include <LibIPC/Decoder.h>
+ #include <LibIPC/Encoder.h>
++#if defined(AK_OS_GENODE)
++#    include <AK/ProcessLocal.h>
++#endif
+ 
+ namespace Audio {
+ 
+ AudioDevices& AudioDevices::the()
+ {
++#if defined(AK_OS_GENODE)
++    // One for each process, which on Genode is a thread of the component (see AK/ProcessLocal.h)
++    auto& devices = process_local<AudioDevices>([] { return new AudioDevices; });
++#else
+     static AudioDevices& devices = *new AudioDevices;
++#endif
+     devices.ensure_watching();
+     return devices;
+ }
+diff --git a/Libraries/LibAudio/ClientConnection.cpp b/Libraries/LibAudio/ClientConnection.cpp
+index bf5c9cad..a698f40d 100644
+--- a/Libraries/LibAudio/ClientConnection.cpp
++++ b/Libraries/LibAudio/ClientConnection.cpp
+@@ -7,6 +7,9 @@
+ #include <AK/AnyOf.h>
+ #include <AK/NeverDestroyed.h>
+ #include <LibAudio/ClientConnection.h>
++#if defined(AK_OS_GENODE)
++#    include <AK/ProcessLocal.h>
++#endif
+ #include <LibAudio/RemotePlaybackStream.h>
+ #include <LibAudio/RemoteRecordStream.h>
+ 
+@@ -17,8 +20,25 @@ static constexpr u32 MINIMUM_RING_LATENCY_MS = 30;
+ // The server captures in fragments of this length, so the pump need not look more often.
+ static constexpr AK::Duration CAPTURE_PUMP_PERIOD = AK::Duration::from_milliseconds(20);
+ 
+-static NeverDestroyed<ClientConnection::TransportFactory> s_transport_factory;
+-static NeverDestroyed<RefPtr<ClientConnection>> s_connection;
++// The connection of this process. On Genode, the processes are threads of one component, each with a connection of its
++// own (see AK/ProcessLocal.h).
++struct ConnectionOfProcess {
++    ClientConnection::TransportFactory transport_factory;
++    RefPtr<ClientConnection> connection;
++};
++
++static ConnectionOfProcess& connection_of_process()
++{
++#if defined(AK_OS_GENODE)
++    return process_local<ConnectionOfProcess>([] { return new ConnectionOfProcess; });
++#else
++    static NeverDestroyed<ConnectionOfProcess> s_connection_of_process;
++    return *s_connection_of_process;
++#endif
++}
++
++#define s_transport_factory (&connection_of_process().transport_factory)
++#define s_connection (&connection_of_process().connection)
+ 
+ void ClientConnection::set_transport_factory(TransportFactory factory)
+ {
+diff --git a/Libraries/LibCore/Environment.cpp b/Libraries/LibCore/Environment.cpp
+index 38971f21..a28147f6 100644
+--- a/Libraries/LibCore/Environment.cpp
++++ b/Libraries/LibCore/Environment.cpp
+@@ -9,6 +9,9 @@
+  */
+ 
+ #include "Environment.h"
++#if defined(AK_OS_GENODE)
++#    include <LibCore/ProcessGenode.h>
++#endif
+ #include <AK/ByteString.h>
+ 
+ #if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
+@@ -89,6 +92,12 @@ bool has(StringView name)
+ 
+ Optional<StringView> get(StringView name, [[maybe_unused]] SecureOnly secure)
+ {
++#if defined(AK_OS_GENODE)
++    // A helper process, a thread on Genode, sees the environment it was spawned with.
++    if (auto value = in_process_environment_variable(name); value.has_value())
++        return value;
++#endif
++
+     StringBuilder builder;
+     builder.append(name);
+     builder.append('\0');
+diff --git a/Libraries/LibCore/EventLoopImplementationUnix.cpp b/Libraries/LibCore/EventLoopImplementationUnix.cpp
+index fae4658f..0cf0367d 100644
+--- a/Libraries/LibCore/EventLoopImplementationUnix.cpp
++++ b/Libraries/LibCore/EventLoopImplementationUnix.cpp
+@@ -543,8 +543,12 @@ int EventLoopManagerUnix::register_signal(int signal_number, Function<void(int)>
+         s_signal_wake_pipe_write_fd.store(thread_data.wake_pipe_fds[1], AK::MemoryOrder::memory_order_release);
+         s_signal_wake_pipe_pid.store(current_pid, AK::MemoryOrder::memory_order_release);
+     } else {
++#if !defined(AK_OS_GENODE)
+         // Signal handlers are process-wide, so they must share one event loop.
+         VERIFY(s_signal_wake_pipe_write_fd.load(AK::MemoryOrder::memory_order_acquire) == thread_data.wake_pipe_fds[1]);
++#endif
++        // On Genode, the helper processes are threads of one process, each with an event loop of its own. The signals
++        // go to the loop of the first, which matters little: Genode delivers no signals from outside.
+     }
+ 
+     auto& info = *signals_info();
+diff --git a/Libraries/LibCore/Socket.cpp b/Libraries/LibCore/Socket.cpp
+index 286d72c2..2c1b3214 100644
+--- a/Libraries/LibCore/Socket.cpp
++++ b/Libraries/LibCore/Socket.cpp
+@@ -411,7 +411,10 @@ ErrorOr<size_t> LocalSocket::send_message(ReadonlyBytes data, int flags, Vector<
+ 
+ ErrorOr<pid_t> LocalSocket::peer_pid() const
+ {
+-#if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
++#if defined(AK_OS_GENODE)
++    // All processes of the browser are threads of one component.
++    return getpid();
++#elif defined(AK_OS_MACOS) || defined(AK_OS_IOS)
+     pid_t pid;
+     socklen_t pid_size = sizeof(pid);
+ #elif defined(AK_OS_FREEBSD)
+@@ -433,7 +436,8 @@ ErrorOr<pid_t> LocalSocket::peer_pid() const
+     socklen_t creds_size = sizeof(creds);
+ #endif
+ 
+-#if defined(AK_OS_MACOS) || defined(AK_OS_IOS)
++#if defined(AK_OS_GENODE)
++#elif defined(AK_OS_MACOS) || defined(AK_OS_IOS)
+     TRY(System::getsockopt(m_helper.fd(), SOL_LOCAL, LOCAL_PEERPID, &pid, &pid_size));
+     return pid;
+ #elif defined(AK_OS_FREEBSD)
+diff --git a/Libraries/LibCore/SystemServerTakeover.cpp b/Libraries/LibCore/SystemServerTakeover.cpp
+index 15113f87..565be73f 100644
+--- a/Libraries/LibCore/SystemServerTakeover.cpp
++++ b/Libraries/LibCore/SystemServerTakeover.cpp
+@@ -13,11 +13,18 @@
+ 
+ namespace Core {
+ 
+-bool s_overtaken_sockets_parsed { false };
++// On Genode, the processes of the browser are threads of one process, and each takes over its own sockets.
++#if defined(AK_OS_GENODE)
++#    define TAKEOVER_STORAGE thread_local
++#else
++#    define TAKEOVER_STORAGE
++#endif
++
++TAKEOVER_STORAGE bool s_overtaken_sockets_parsed { false };
+ 
+ static auto& overtaken_sockets()
+ {
+-    static NeverDestroyed<HashMap<ByteString, int>> sockets;
++    static TAKEOVER_STORAGE NeverDestroyed<HashMap<ByteString, int>> sockets;
+     return *sockets;
+ }
+ 
+diff --git a/Libraries/LibGfx/Font/FontDatabase.cpp b/Libraries/LibGfx/Font/FontDatabase.cpp
+index 6117455f..8fb5447b 100644
+--- a/Libraries/LibGfx/Font/FontDatabase.cpp
++++ b/Libraries/LibGfx/Font/FontDatabase.cpp
+@@ -8,6 +8,7 @@
+ #include <AK/FlyString.h>
+ #include <LibCore/StandardPaths.h>
+ #include <LibGfx/Font/Font.h>
++#include <AK/ProcessLocal.h>
+ #include <LibGfx/Font/FontDatabase.h>
+ #include <LibGfx/Font/SystemFallbackFonts.h>
+ #include <LibGfx/Font/SystemFontMatcher.h>
+@@ -58,8 +59,12 @@ Optional<FlyString> SystemFontProvider::resolve_generic_family(StringView family
+ 
+ FontDatabase& FontDatabase::the()
+ {
++#if defined(AK_OS_GENODE)
++    return process_local<FontDatabase>([] { return new FontDatabase; });
++#else
+     static FontDatabase& database = *new FontDatabase;
+     return database;
++#endif
+ }
+ 
+ SystemFontProvider& FontDatabase::install_system_font_provider(NonnullOwnPtr<SystemFontProvider> provider)
+diff --git a/Libraries/LibWebView/Application.cpp b/Libraries/LibWebView/Application.cpp
+index 653c87eb..71d4b9ab 100644
+--- a/Libraries/LibWebView/Application.cpp
++++ b/Libraries/LibWebView/Application.cpp
+@@ -1729,6 +1729,11 @@ TabProcesses Application::tab_processes() const
+     // Disable site isolation when debugging WebContent. Otherwise, the process swap may interfere with the gdb session.
+     if (browser_options().debug_helper_processes.contains_slow(ProcessType::WebContent))
+         return TabProcesses::PerTabWithoutSiteIsolation;
++#if defined(AK_OS_GENODE)
++    // On Genode, a WebContent process is a thread of the browser's component, and LibWeb keeps its state per process:
++    // one WebContent hosts all tabs (see open_page_for_new_tab()), with no processes of their own for sites.
++    return TabProcesses::PerTabWithoutSiteIsolation;
++#endif
+     return m_settings->tab_settings().tab_processes;
+ }
+ 
+@@ -1744,6 +1749,13 @@ ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_new_tab(IsPriv
+     if (m_spare_web_content_process && !m_spare_web_content_process->is_open())
+         m_spare_web_content_process = nullptr;
+ 
++#if defined(AK_OS_GENODE)
++    // LibWeb keeps its state per process, and a WebContent process is a thread of the browser's component: every tab
++    // is a page of the one WebContent.
++    if (is_private == IsPrivate::No && m_shared_web_content_process && m_shared_web_content_process->is_open())
++        return m_shared_web_content_process->open_page_for_new_tab();
++#endif
++
+     RefPtr<WebContentClient> web_content_client;
+     if (is_private == IsPrivate::Yes) {
+         web_content_client = TRY(create_web_content_client(session_for_new_view(IsPrivate::Yes), allocate_page_id()));
+@@ -1753,6 +1765,9 @@ ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_new_tab(IsPriv
+     } else {
+         launch_spare_web_content_process();
+         web_content_client = TRY(create_web_content_client(default_session(), allocate_page_id()));
++#if defined(AK_OS_GENODE)
++        m_shared_web_content_process = web_content_client;
++#endif
+     }
+     return web_content_client->open_initial_page_for_new_top_level_traversable();
+ }
+@@ -1775,6 +1790,10 @@ ErrorOr<Application::ChildFrameWebContentProcess> Application::launch_child_fram
+ 
+ void Application::launch_spare_web_content_process()
+ {
++#if defined(AK_OS_GENODE)
++    // One WebContent process per tab at most, see tab_processes().
++    return;
++#endif
+     // Spare WebContent processes inherit the active WebDriver endpoint, but they are not part of the
+     // session and can race browser shutdown while bootstrapping.
+     if (browser_options().webdriver_browser_endpoint.has_value())
+diff --git a/Libraries/LibWebView/Application.h b/Libraries/LibWebView/Application.h
+index c266fb56..87312a52 100644
+--- a/Libraries/LibWebView/Application.h
++++ b/Libraries/LibWebView/Application.h
+@@ -707,6 +707,9 @@ private:
+     CompositorRecoveryState m_compositor_recovery_state { CompositorRecoveryState::Idle };
+ 
+     RefPtr<WebContentClient> m_spare_web_content_process;
++#if defined(AK_OS_GENODE)
++    RefPtr<WebContentClient> m_shared_web_content_process;
++#endif
+     // Every WebContent client, from its launch until its process exits. A page keeps no hold on its client.
+     HashTable<NonnullRefPtr<WebContentClient>> m_web_content_clients;
+     bool m_has_queued_task_to_launch_spare_web_content_process { false };
+diff --git a/Libraries/LibWebView/Options.h b/Libraries/LibWebView/Options.h
+index 84b0d964..0c3ef78e 100644
+--- a/Libraries/LibWebView/Options.h
++++ b/Libraries/LibWebView/Options.h
+@@ -25,6 +25,8 @@ enum class HeadlessMode {
+     Manual,
+     Terminal,
+     Test,
++    // The view of a user interface that runs in the Hub, see Application::set_platform_ui()
++    Platform,
+ };
+ 
+ enum class NewWindow {
+@@ -132,7 +134,12 @@ struct RequestServerOptions {
+     HTTP::ProxyConfiguration proxy_configuration;
+     // Per-session limit, excluding the RequestServer with no site. Sites beyond the limit share that server;
+     // zero makes every process share it.
++#if defined(AK_OS_GENODE)
++    // A RequestServer is a thread of the browser's component on Genode, with its state per process: all share one.
++    size_t maximum_site_request_servers { 0 };
++#else
+     size_t maximum_site_request_servers { NumericLimits<size_t>::max() };
++#endif
+     // How long a site's RequestServer is kept around once its last client is gone, in case the site is visited again.
+     AK::Duration idle_site_request_server_timeout { AK::Duration::from_seconds(60) };
+ };
+diff --git a/Libraries/LibWebView/WebContentClient.cpp b/Libraries/LibWebView/WebContentClient.cpp
+index 19d4bb5a..0d3d4345 100644
+--- a/Libraries/LibWebView/WebContentClient.cpp
++++ b/Libraries/LibWebView/WebContentClient.cpp
+@@ -414,6 +414,21 @@ WebContentPage& WebContentClient::open_initial_page_for_new_top_level_traversabl
+     return page;
+ }
+ 
++WebContentPage& WebContentClient::open_page_for_new_tab()
++{
++    auto& application = Application::the();
++    auto page_id = application.allocate_page_id();
++    auto root_navigable_id = application.allocate_ui_process_cross_process_id();
++    auto document_id = application.allocate_ui_process_cross_process_id();
++    auto history_entry = Web::HTML::create_initial_session_history_entry_descriptor(application.allocate_ui_process_cross_process_id(), {}, {});
++
++    async_create_top_level_page(page_id, root_navigable_id, history_entry, document_id, Web::HTML::VisibilityState::Visible);
++    auto& traversable = CanonicalTraversable::create_a_new_top_level_traversable(root_navigable_id, {}, move(history_entry), document_id);
++    auto& page = open_page_for_new_top_level_traversable(page_id, traversable);
++    page.async_set_browsing_context_group(traversable.active_browsing_context().group()->id());
++    return page;
++}
++
+ void WebContentClient::set_compositor_connection_id(Badge<Application>, i32 compositor_connection_id)
+ {
+     m_compositor_connection_id = compositor_connection_id;
+diff --git a/Libraries/LibWebView/WebContentClient.h b/Libraries/LibWebView/WebContentClient.h
+index 8937018e..8ae3b438 100644
+--- a/Libraries/LibWebView/WebContentClient.h
++++ b/Libraries/LibWebView/WebContentClient.h
+@@ -115,6 +115,8 @@ public:
+         m_initial_top_level_document_id = document_id;
+     }
+     WebContentPage& open_initial_page_for_new_top_level_traversable();
++    // A page for a new tab, in this process, which has pages already
++    WebContentPage& open_page_for_new_tab();
+     WebContentPage& open_page_for_new_top_level_traversable(Web::PageId, CanonicalTraversable&);
+     void discard_page_of_undisplayed_top_level_traversable(Web::PageId);
+     void close_page_of_closed_tab(Web::PageId page_id);
+diff --git a/Services/WebContent/ConnectionFromClient.cpp b/Services/WebContent/ConnectionFromClient.cpp
+index 7c9f1c9d..1a8951bb 100644
+--- a/Services/WebContent/ConnectionFromClient.cpp
++++ b/Services/WebContent/ConnectionFromClient.cpp
+@@ -205,6 +205,14 @@ void ConnectionFromClient::create_embedded_page(Web::PageId page_id, Vector<Web:
+     page.page().begin_hosting(root_navigable_id, initial_history_entry);
+ }
+ 
++// A tab of its own in this process, as the process's first page is (see PageHost::initialize()).
++void ConnectionFromClient::create_top_level_page(Web::PageId page_id, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId initial_document_id, Web::HTML::VisibilityState system_visibility_state)
++{
++    auto& page = m_page_host->create_page(page_id, root_navigable_id);
++    page.page().set_system_visibility_state(system_visibility_state);
++    Web::HTML::LocalTraversableNavigable::create_a_fresh_top_level_traversable(page.page(), move(initial_history_entry), initial_document_id);
++}
++
+ void ConnectionFromClient::media_session_action(Web::PageId page_id, Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek)
+ {
+     if (auto page = this->page(page_id); page.has_value())
+diff --git a/Services/WebContent/ConnectionFromClient.h b/Services/WebContent/ConnectionFromClient.h
+index e5fb5d72..e0f7dcfa 100644
+--- a/Services/WebContent/ConnectionFromClient.h
++++ b/Services/WebContent/ConnectionFromClient.h
+@@ -100,6 +100,7 @@ private:
+     virtual void initialize(Web::PageId initial_page_id, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::CrossProcessIdAllocator cross_process_id_allocator, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId initial_document_id, Web::HTML::VisibilityState system_visibility_state) override;
+     virtual void create_representing_page(Web::PageId page_id, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables) override;
+     virtual void create_embedded_page(Web::PageId page_id, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::VisibilityState system_visibility_state) override;
++    virtual void create_top_level_page(Web::PageId page_id, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId initial_document_id, Web::HTML::VisibilityState system_visibility_state) override;
+     virtual void continue_history_navigation_population(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::HistoryNavigationPopulation) override;
+     virtual void populate_history_entry_document(Web::PageId page_id, Web::HTML::CrossProcessId operation_id, Web::HTML::SessionHistoryEntryDescriptor target_entry, Optional<Web::Bindings::NavigationType>, bool ongoing_navigation_is_traversal, Web::HTML::HistoryNavigationPopulation) override;
+     virtual void media_session_action(Web::PageId page_id, Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek) override;
+diff --git a/Services/WebContent/WebContentServer.ipc b/Services/WebContent/WebContentServer.ipc
+index 3356e1b2..eb1765b2 100644
+--- a/Services/WebContent/WebContentServer.ipc
++++ b/Services/WebContent/WebContentServer.ipc
+@@ -79,6 +79,7 @@ endpoint WebContentServer routed by Web::PageId page_id
+     [NotRouted] initialize(Web::PageId initial_page_id, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::CrossProcessIdAllocator cross_process_id_allocator, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId initial_document_id, Web::HTML::VisibilityState system_visibility_state) =|
+     [NotRouted] create_representing_page(Web::PageId page_id, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables) =|
+     create_embedded_page(Web::PageId page_id, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::VisibilityState system_visibility_state) =|
++    [NotRouted] create_top_level_page(Web::PageId page_id, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId initial_document_id, Web::HTML::VisibilityState system_visibility_state) =|
+     insert_remote_navigable(Web::PageId page_id, Web::HTML::RemoteNavigableDescriptor navigable) =|
+     remove_remote_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) =|
+     update_remote_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::ReplicatedNavigableState state) =|

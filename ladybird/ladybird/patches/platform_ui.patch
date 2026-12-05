@@ -1,0 +1,169 @@
+diff --git a/Libraries/LibWebView/Application.cpp b/Libraries/LibWebView/Application.cpp
+index 71d4b9ab..65c5b120 100644
+--- a/Libraries/LibWebView/Application.cpp
++++ b/Libraries/LibWebView/Application.cpp
+@@ -408,6 +408,8 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
+ #if !defined(AK_OS_WINDOWS)
+             else if (value.equals_ignoring_ascii_case("terminal"sv))
+                 headless_mode = HeadlessMode::Terminal;
++            else if (value.equals_ignoring_ascii_case("platform"sv))
++                headless_mode = HeadlessMode::Platform;
+ #endif
+ 
+             return headless_mode.has_value();
+@@ -2612,8 +2614,13 @@ ErrorOr<int> Application::execute()
+         auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+         auto theme = TRY(Gfx::load_system_theme(theme_path.string()));
+ 
++        if (*m_browser_options.headless_mode == HeadlessMode::Platform) {
++            if (!s_platform_ui)
++                return Error::from_string_literal("Platform mode needs a platform UI");
++            view = TRY(s_platform_ui->create_view(move(theme)));
++        } else
+ #if !defined(AK_OS_WINDOWS)
+-        if (*m_browser_options.headless_mode == HeadlessMode::Terminal)
++            if (*m_browser_options.headless_mode == HeadlessMode::Terminal)
+             view = TRY(TerminalWebView::create(move(theme), m_browser_options.device_pixel_ratio));
+         else
+ #endif
+@@ -2637,6 +2644,9 @@ ErrorOr<int> Application::execute()
+             case HeadlessMode::Terminal:
+                 load_page_and_exit_on_close(*m_event_loop, *view, m_browser_options.urls.first());
+                 break;
++            case HeadlessMode::Platform:
++                view->load_from_browser_ui(m_browser_options.urls.first());
++                break;
+             case HeadlessMode::Test:
+                 VERIFY_NOT_REACHED();
+             }
+@@ -2646,6 +2656,27 @@ ErrorOr<int> Application::execute()
+     return m_event_loop->exec();
+ }
+ 
++Application::PlatformUI* Application::s_platform_ui;
++
++void Application::set_platform_ui(PlatformUI& platform_ui)
++{
++    s_platform_ui = &platform_ui;
++}
++
++Optional<ViewImplementation&> Application::active_web_view() const
++{
++    if (s_platform_ui)
++        return s_platform_ui->active_web_view();
++    return {};
++}
++
++Optional<ViewImplementation&> Application::open_blank_new_tab(Web::HTML::ActivateTab activate_tab, ViewImplementation const* related_view) const
++{
++    if (s_platform_ui)
++        return s_platform_ui->open_blank_new_tab(activate_tab, related_view);
++    return {};
++}
++
+ Core::EventLoop& Application::create_platform_event_loop()
+ {
+     return Core::EventLoop::initialize_for_current_thread();
+@@ -2831,11 +2862,15 @@ NonnullRefPtr<Core::Promise<ByteString>> Application::ask_user_for_download_path
+ void Application::display_download_confirmation_dialog(StringView download_name, LexicalPath const& path) const
+ {
+     outln("{} saved to: {}", download_name, path);
++    if (s_platform_ui)
++        s_platform_ui->display_notice(ByteString::formatted("{} saved to {}", download_name, path));
+ }
+ 
+ void Application::display_error_dialog(StringView error_message) const
+ {
+     warnln("{}", error_message);
++    if (s_platform_ui)
++        s_platform_ui->display_notice(error_message);
+ }
+ 
+ bool Application::supports_clipboard_type(ClipboardType type) const
+diff --git a/Libraries/LibWebView/Application.h b/Libraries/LibWebView/Application.h
+index 87312a52..99b26958 100644
+--- a/Libraries/LibWebView/Application.h
++++ b/Libraries/LibWebView/Application.h
+@@ -91,6 +91,21 @@ public:
+ 
+     ErrorOr<int> execute();
+ 
++    // A user interface that hosts the browser's views in the Hub process (--headless=platform), like the view of the
++    // terminal does, and keeps them as its tabs.
++    class PlatformUI {
++    public:
++        virtual ~PlatformUI() = default;
++
++        // The first view, which shows the URL of the command line. The UI ends the event loop when it is done.
++        virtual ErrorOr<NonnullOwnPtr<HeadlessWebView>> create_view(Core::AnonymousBuffer theme) = 0;
++        virtual Optional<ViewImplementation&> active_web_view() const = 0;
++        virtual Optional<ViewImplementation&> open_blank_new_tab(Web::HTML::ActivateTab, ViewImplementation const* related_view) const = 0;
++        // What the browser tells the user, e.g. that a download is done
++        virtual void display_notice(StringView) const { }
++    };
++    static void set_platform_ui(PlatformUI&);
++
+     static Application& the() { return *s_the; }
+     static bool is_initialized() { return s_the != nullptr; }
+ 
+@@ -314,10 +329,10 @@ public:
+ 
+     Function<void()> on_compositor_process_death;
+ 
+-    virtual Optional<ViewImplementation&> active_web_view() const { return {}; }
++    virtual Optional<ViewImplementation&> active_web_view() const;
+     virtual Optional<ViewImplementation&> activate_tab_with_url(URL::URL const&, URL::ExcludeFragment) const { return {}; }
+ 
+-    virtual Optional<ViewImplementation&> open_blank_new_tab(Web::HTML::ActivateTab, ViewImplementation const* = nullptr) const { return {}; }
++    virtual Optional<ViewImplementation&> open_blank_new_tab(Web::HTML::ActivateTab, ViewImplementation const* = nullptr) const;
+     virtual void open_url_in_new_tab(URL::URL const&, Web::HTML::ActivateTab, ViewImplementation const* source_view = nullptr) const;
+     virtual void activate_or_open_tab_with_url(URL::URL const&) const;
+     virtual void open_urls_in_new_tabs(ReadonlySpan<URL::URL>) const;
+@@ -620,6 +635,8 @@ private:
+ 
+     static Application* s_the;
+ 
++    static PlatformUI* s_platform_ui;
++
+     Optional<Profile> m_profile;
+     OwnPtr<Settings> m_settings;
+     OwnPtr<BrowserProcess> m_browser_process;
+diff --git a/Libraries/LibWebView/Forward.h b/Libraries/LibWebView/Forward.h
+index 715000b3..70ed29e7 100644
+--- a/Libraries/LibWebView/Forward.h
++++ b/Libraries/LibWebView/Forward.h
+@@ -14,6 +14,7 @@
+ namespace WebView {
+ 
+ class Application;
++class HeadlessWebView;
+ class ApplyHistoryStep;
+ class AudioServerControlClient;
+ class CameraServerControlClient;
+diff --git a/Libraries/LibWebView/HelperProcess.cpp b/Libraries/LibWebView/HelperProcess.cpp
+index f6df0890..4427bc98 100644
+--- a/Libraries/LibWebView/HelperProcess.cpp
++++ b/Libraries/LibWebView/HelperProcess.cpp
+@@ -479,7 +479,8 @@ ErrorOr<NonnullRefPtr<AudioServerControlClient>> launch_audio_server_process(u64
+     auto const& browser_options = WebView::Application::browser_options();
+ 
+     Vector<ByteString> arguments;
+-    if (browser_options.headless_mode.has_value())
++    // A user interface in the Hub (--headless=platform) plays the sound.
++    if (browser_options.headless_mode.has_value() && browser_options.headless_mode != HeadlessMode::Platform)
+         arguments.append("--headless"sv);
+     if (browser_options.disable_sandbox == DisableSandbox::Yes)
+         arguments.append("--disable-sandbox"sv);
+diff --git a/Services/Hub/Application.cpp b/Services/Hub/Application.cpp
+index 227ecb9e..cf8ed477 100644
+--- a/Services/Hub/Application.cpp
++++ b/Services/Hub/Application.cpp
+@@ -123,7 +123,7 @@ void Application::set_active_view(Optional<u64> view_id)
+ Optional<WebView::ViewImplementation&> Application::active_web_view() const
+ {
+     if (!m_active_view_id.has_value())
+-        return {};
++        return WebView::Application::active_web_view();
+     return WebView::ViewImplementation::find_view_by_id(*m_active_view_id);
+ }
+ 

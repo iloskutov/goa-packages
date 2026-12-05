@@ -1,0 +1,4 @@
+set rust_toolchain 1.98.0
+set incremental_build 1
+set warn_strict 0
+set cc_cxx_opt_std -std=gnu++23

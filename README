@@ -35,6 +35,8 @@ a Goa project, some are grouped in a directory:
   :modem_orchestrator: Android's init for the modem's daemons.
   :rild_modem:     Genode's modem interface served by the phone's rild.
   :modem_console:  Console front end of the modem: answers calls, logs SMS.
+:ladybird:   The web browser Ladybird with a user interface of LVGL, and the
+             libraries it needs, see its README.
 
 The other directories:
 

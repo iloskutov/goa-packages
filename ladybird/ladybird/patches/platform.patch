@@ -1,0 +1,595 @@
+diff --git a/AK/Platform.h b/AK/Platform.h
+index 1e740de9..50b2ec68 100644
+--- a/AK/Platform.h
++++ b/AK/Platform.h
+@@ -97,7 +97,11 @@
+ #    define AK_OS_BSD_GENERIC
+ #endif
+ 
+-#if defined(__FreeBSD__)
++// Genode's libc is FreeBSD's, so its headers define __FreeBSD__, but Genode is no FreeBSD kernel.
++#if defined(__GENODE__)
++#    define AK_OS_GENODE
++#    define AK_OS_BSD_GENERIC
++#elif defined(__FreeBSD__)
+ #    define AK_OS_BSD_GENERIC
+ #    define AK_OS_FREEBSD
+ #endif
+@@ -294,6 +298,9 @@
+ #        define PAGE_SIZE 4096
+ #    else
+ #        include <unistd.h>
++#        ifdef AK_OS_GENODE
++#            include <sys/param.h>
++#        endif
+ #        undef PAGE_SIZE
+ #        define PAGE_SIZE sysconf(_SC_PAGESIZE)
+ #    endif
+diff --git a/AK/Rust/src/region.rs b/AK/Rust/src/region.rs
+index f95b3355..332dad22 100644
+--- a/AK/Rust/src/region.rs
++++ b/AK/Rust/src/region.rs
+@@ -28,6 +28,12 @@ mod system {
+     /// # Safety
+     ///
+     /// Unless `address` is null, the range must be inside a mapping from `reserve()` that nothing reads or writes.
++    // NB: FreeBSD (and Genode, whose libc is FreeBSD's) reserves address space without the flag.
++    #[cfg(not(target_os = "freebsd"))]
++    const MAP_NORESERVE: libc::c_int = libc::MAP_NORESERVE;
++    #[cfg(target_os = "freebsd")]
++    const MAP_NORESERVE: libc::c_int = 0;
++
+     unsafe fn map_inaccessible(address: *mut libc::c_void, size: usize, name: &CStr) -> *mut libc::c_void {
+         let fixed = if address.is_null() { 0 } else { libc::MAP_FIXED };
+         // SAFETY: A new mapping at an address of the system's choosing has no preconditions, and the caller keeps the
+@@ -37,7 +43,7 @@ mod system {
+                 address,
+                 size,
+                 libc::PROT_NONE,
+-                libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_NORESERVE | fixed,
++                libc::MAP_PRIVATE | libc::MAP_ANON | MAP_NORESERVE | fixed,
+                 -1,
+                 0,
+             )
+diff --git a/AK/Rust/src/stack.rs b/AK/Rust/src/stack.rs
+index ebff678d..af035e10 100644
+--- a/AK/Rust/src/stack.rs
++++ b/AK/Rust/src/stack.rs
+@@ -138,7 +138,30 @@ fn thread_stack_lowest_address() -> Option<usize> {
+     Some(low_limit + stack_guarantee as usize)
+ }
+ 
+-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
++#[cfg(target_os = "freebsd")]
++fn thread_stack_lowest_address() -> Option<usize> {
++    // SAFETY: The attributes live for the calls, and are destroyed once initialized.
++    unsafe {
++        let mut attributes: libc::pthread_attr_t = std::mem::zeroed();
++        if libc::pthread_attr_init(&raw mut attributes) != 0 {
++            return None;
++        }
++        let mut address = std::ptr::null_mut();
++        let mut size = 0;
++        let result = if libc::pthread_attr_get_np(libc::pthread_self(), &raw mut attributes) == 0 {
++            libc::pthread_attr_getstack(&raw const attributes, &raw mut address, &raw mut size)
++        } else {
++            -1
++        };
++        libc::pthread_attr_destroy(&raw mut attributes);
++        if result != 0 {
++            return None;
++        }
++        Some(address as usize)
++    }
++}
++
++#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd", windows)))]
+ fn thread_stack_lowest_address() -> Option<usize> {
+     None
+ }
+diff --git a/AK/StackInfo.cpp b/AK/StackInfo.cpp
+index 80991b0d..836c0c4e 100644
+--- a/AK/StackInfo.cpp
++++ b/AK/StackInfo.cpp
+@@ -19,7 +19,7 @@
+ #    if defined(AK_OS_LINUX)
+ #        include <sys/auxv.h>
+ #    endif
+-#elif defined(AK_OS_FREEBSD) || defined(AK_OS_OPENBSD)
++#elif defined(AK_OS_FREEBSD) || defined(AK_OS_OPENBSD) || defined(AK_OS_GENODE)
+ #    include <pthread.h>
+ #    include <pthread_np.h>
+ #elif defined(AK_OS_WINDOWS)
+@@ -50,7 +50,7 @@ StackInfo::StackInfo()
+         perror("get_stack_bounds");
+         VERIFY_NOT_REACHED();
+     }
+-#elif defined(AK_OS_LINUX) or defined(AK_LIBC_GLIBC) or defined(AK_OS_FREEBSD) or defined(AK_OS_NETBSD) or defined(AK_OS_SOLARIS) or defined(AK_OS_HAIKU)
++#elif defined(AK_OS_LINUX) or defined(AK_LIBC_GLIBC) or defined(AK_OS_FREEBSD) or defined(AK_OS_GENODE) or defined(AK_OS_NETBSD) or defined(AK_OS_SOLARIS) or defined(AK_OS_HAIKU)
+     int rc;
+     pthread_attr_t attr;
+     pthread_attr_init(&attr);
+diff --git a/AK/StringConversions.cpp b/AK/StringConversions.cpp
+index 2c0a8ce5..e9092411 100644
+--- a/AK/StringConversions.cpp
++++ b/AK/StringConversions.cpp
+@@ -155,7 +155,7 @@ ENUMERATE_INTEGRAL_TYPES
+ ENUMERATE_INTEGRAL_TYPES
+ #undef __ENUMERATE_TYPE
+ 
+-static constexpr int remove_trailing_decimal_zeroes(u64& significand)
++static constexpr int remove_trailing_decimal_zeroes(auto& significand)
+ {
+     if (significand == 0)
+         return 0;
+diff --git a/AK/ThreadID.cpp b/AK/ThreadID.cpp
+index 505594cd..7f7f86c2 100644
+--- a/AK/ThreadID.cpp
++++ b/AK/ThreadID.cpp
+@@ -4,6 +4,7 @@
+  * SPDX-License-Identifier: BSD-2-Clause
+  */
+ 
++#include <AK/Atomic.h>
+ #include <AK/ThreadID.h>
+ 
+ #if defined(AK_OS_WINDOWS)
+@@ -30,6 +31,10 @@ static u64 query_current_thread_id()
+     return thread_id;
+ #elif defined(AK_OS_FREEBSD)
+     return static_cast<u64>(pthread_getthreadid_np());
++#elif defined(AK_OS_GENODE)
++    // Genode has no thread IDs of the kernel, so each thread gets the next number once.
++    static Atomic<u64> s_next_thread_id { 1 };
++    return s_next_thread_id.fetch_add(1);
+ #else
+     return 0;
+ #endif
+diff --git a/AK/kmalloc.cpp b/AK/kmalloc.cpp
+index 0f7cd265..26a34753 100644
+--- a/AK/kmalloc.cpp
++++ b/AK/kmalloc.cpp
+@@ -12,7 +12,11 @@
+ #include <AK/StdLibExtras.h>
+ #include <AK/kmalloc.h>
+ 
+-#if __has_feature(address_sanitizer) || defined(__SANITIZE_ADDRESS__) || defined(HAS_THREAD_SANITIZER)
++#if defined(AK_OS_GENODE)
++// Genode has no port of mimalloc, and its libc no malloc_usable_size(), so the system allocator is used with a header
++// in front of each block that holds its size.
++#    define AK_USE_GENODE_ALLOCATOR 1
++#elif __has_feature(address_sanitizer) || defined(__SANITIZE_ADDRESS__) || defined(HAS_THREAD_SANITIZER)
+ // LeakSanitizer does not reliably trace references stored in mimalloc-managed
+ // AK containers, and ThreadSanitizer cannot see memory being freed on one thread
+ // and reused on another inside mimalloc, so sanitizer builds fall back to the
+@@ -25,7 +29,116 @@
+ #    endif
+ #endif
+ 
+-#ifdef AK_USE_SYSTEM_ALLOCATOR_INSTRUMENTED
++#if defined(AK_USE_GENODE_ALLOCATOR)
++
++#    include <stdlib.h>
++#    include <string.h>
++
++namespace {
++
++struct BlockHeader {
++    void* raw;
++    size_t size;
++};
++static_assert(sizeof(BlockHeader) == 16);
++
++constexpr size_t default_alignment = 16;
++
++BlockHeader* header_of(void const* ptr)
++{
++    return reinterpret_cast<BlockHeader*>(const_cast<u8*>(static_cast<u8 const*>(ptr)) - sizeof(BlockHeader));
++}
++
++void* allocate(size_t size, size_t alignment)
++{
++    if (alignment < default_alignment)
++        alignment = default_alignment;
++    if (size > SIZE_MAX - alignment - sizeof(BlockHeader))
++        return nullptr;
++    auto* raw = static_cast<u8*>(malloc(size + alignment - 1 + sizeof(BlockHeader)));
++    if (!raw)
++        return nullptr;
++    auto user = (reinterpret_cast<FlatPtr>(raw) + sizeof(BlockHeader) + alignment - 1) & ~(FlatPtr)(alignment - 1);
++    auto* header = reinterpret_cast<BlockHeader*>(user - sizeof(BlockHeader));
++    header->raw = raw;
++    header->size = size;
++    return reinterpret_cast<void*>(user);
++}
++
++}
++
++void* ak_kcalloc(size_t count, size_t size)
++{
++    if (size && count > SIZE_MAX / size)
++        return nullptr;
++    auto* ptr = allocate(count * size, default_alignment);
++    if (ptr)
++        memset(ptr, 0, count * size);
++    return ptr;
++}
++
++void* ak_kmalloc(size_t size)
++{
++    return allocate(size, default_alignment);
++}
++
++void* ak_kmalloc(HeapPartition, size_t size)
++{
++    return ak_kmalloc(size);
++}
++
++void* ak_kmalloc_aligned(size_t size, size_t alignment)
++{
++    return allocate(size, alignment);
++}
++
++void* ak_kmalloc_aligned(HeapPartition, size_t size, size_t alignment)
++{
++    return ak_kmalloc_aligned(size, alignment);
++}
++
++void* ak_krealloc(void* ptr, size_t size)
++{
++    if (!ptr)
++        return ak_kmalloc(size);
++    auto* header = header_of(ptr);
++    auto* fresh = allocate(size, default_alignment);
++    if (!fresh)
++        return nullptr;
++    memcpy(fresh, ptr, min(size, header->size));
++    free(header->raw);
++    return fresh;
++}
++
++void* ak_krealloc(HeapPartition, void* ptr, size_t size)
++{
++    return ak_krealloc(ptr, size);
++}
++
++size_t ak_kmalloc_usable_size(void const* ptr)
++{
++    return ptr ? header_of(ptr)->size : 0;
++}
++
++void ak_kfree(void* ptr)
++{
++    if (ptr)
++        free(header_of(ptr)->raw);
++}
++
++void ak_kmalloc_collect()
++{
++}
++
++extern "C" void ladybird_did_start_short_lived_thread()
++{
++}
++
++extern "C" void ladybird_did_end_short_lived_thread()
++{
++}
++
++#elif defined(AK_USE_SYSTEM_ALLOCATOR_INSTRUMENTED)
+ 
+ #    ifdef AK_OS_MACOS
+ #        include <malloc/malloc.h>
+diff --git a/Cargo.toml b/Cargo.toml
+index b695e183..f08d311a 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -67,7 +67,7 @@ opt-level = 3
+ debug = "line-tables-only"
+ 
+ [workspace.lints.rust]
+-unexpected_cfgs = { level = "deny", check-cfg = ["cfg(ladybird_gc_lints)"] }
++unexpected_cfgs = { level = "deny", check-cfg = ["cfg(ladybird_gc_lints)", "cfg(genode)"] }
+ 
+ [workspace.lints.clippy]
+ all = "deny" # includes lintgroups: correctness, suspicious, style, complexity, perf
+diff --git a/Libraries/LibCore/AnonymousBuffer.cpp b/Libraries/LibCore/AnonymousBuffer.cpp
+index 5a62a342..90067267 100644
+--- a/Libraries/LibCore/AnonymousBuffer.cpp
++++ b/Libraries/LibCore/AnonymousBuffer.cpp
+@@ -128,6 +128,9 @@ void AnonymousBuffer::populate_for_reading() const
+ #if defined(AK_OS_LINUX) && defined(MADV_POPULATE_READ)
+     // Kernels before 5.14 refuse this advice.
+     (void)madvise(data, size(), MADV_POPULATE_READ);
++#elif defined(AK_OS_GENODE)
++    // Genode's libc has no madvise(), and the memory of a dataspace is there already.
++    (void)data;
+ #else
+     (void)madvise(data, size(), MADV_WILLNEED);
+ #endif
+diff --git a/Libraries/LibCore/Directory.cpp b/Libraries/LibCore/Directory.cpp
+index 622481ec..4f4daa72 100644
+--- a/Libraries/LibCore/Directory.cpp
++++ b/Libraries/LibCore/Directory.cpp
+@@ -89,6 +89,13 @@ ErrorOr<void> Directory::ensure_directory(LexicalPath const& path, mode_t creati
+         return Error::from_windows_error();
+ #else
+     auto return_value = System::mkdir(path.string(), creation_mode);
++#    ifdef AK_OS_GENODE
++    // Genode's VFS refuses to make a directory where one is mounted with ENOENT rather than EEXIST.
++    if (return_value.is_error() && return_value.error().code() != EEXIST) {
++        if (auto status = System::stat(path.string()); !status.is_error() && S_ISDIR(status.value().st_mode))
++            return {};
++    }
++#    endif
+     if (return_value.is_error() && return_value.error().code() != EEXIST)
+         return return_value;
+ #endif
+diff --git a/Libraries/LibCore/StatsLog.cpp b/Libraries/LibCore/StatsLog.cpp
+index 3893e708..3fe9fdeb 100644
+--- a/Libraries/LibCore/StatsLog.cpp
++++ b/Libraries/LibCore/StatsLog.cpp
+@@ -14,7 +14,7 @@
+ #include <LibCore/System.h>
+ #include <LibCore/Timer.h>
+ 
+-#if !__has_feature(address_sanitizer) && !defined(__SANITIZE_ADDRESS__) && !defined(HAS_THREAD_SANITIZER)
++#if !__has_feature(address_sanitizer) && !defined(__SANITIZE_ADDRESS__) && !defined(HAS_THREAD_SANITIZER) && !defined(AK_OS_GENODE)
+ #    include <mimalloc.h>
+ #endif
+ 
+@@ -88,7 +88,7 @@ void StatsLog::start_sampling(Function<void(JsonObject&)> collect_values)
+ void StatsLog::sample()
+ {
+     JsonObject values;
+-#if !__has_feature(address_sanitizer) && !defined(__SANITIZE_ADDRESS__) && !defined(HAS_THREAD_SANITIZER)
++#if !__has_feature(address_sanitizer) && !defined(__SANITIZE_ADDRESS__) && !defined(HAS_THREAD_SANITIZER) && !defined(AK_OS_GENODE)
+     size_t current_rss = 0, peak_rss = 0, current_commit = 0, peak_commit = 0;
+     mi_process_info(nullptr, nullptr, nullptr, &current_rss, &peak_rss, &current_commit, &peak_commit, nullptr);
+     values.set("mimalloc.current_rss_bytes"sv, current_rss);
+diff --git a/Libraries/LibCore/System.cpp b/Libraries/LibCore/System.cpp
+index f85dd0cf..b7df5649 100644
+--- a/Libraries/LibCore/System.cpp
++++ b/Libraries/LibCore/System.cpp
+@@ -912,6 +912,9 @@ ErrorOr<ByteString> current_executable_path()
+     }
+ #elif defined(AK_OS_DRAGONFLY)
+     return TRY(readlink("/proc/curproc/file"sv));
++#elif defined(AK_OS_GENODE)
++    // The browser's binary as its ROM module, all helpers are threads of it.
++    return ByteString("/bin/ladybird"sv);
+ #elif defined(AK_OS_SOLARIS)
+     return TRY(readlink("/proc/self/path/a.out"sv));
+ #elif defined(AK_OS_FREEBSD)
+diff --git a/Libraries/LibGC/PrimitiveStorage.h b/Libraries/LibGC/PrimitiveStorage.h
+index c14d6cfc..46e9b634 100644
+--- a/Libraries/LibGC/PrimitiveStorage.h
++++ b/Libraries/LibGC/PrimitiveStorage.h
+@@ -31,7 +31,12 @@ public:
+         Yes,
+     };
+ 
++#if defined(AK_OS_GENODE)
++    // NB: A component on Genode's base-hw has 256 GiB of address space (arm64), which a cage of 4 TiB would exceed.
++    static constexpr size_t default_cage_size = 32ull * GiB;
++#else
+     static constexpr size_t default_cage_size = 4ull * TiB;
++#endif
+     static_assert(is_power_of_two(default_cage_size));
+     static constexpr size_t cage_offset_mask = default_cage_size - 1;
+     // NB: JIT code accesses typed array elements at a masked offset plus a
+diff --git a/Libraries/LibGC/Rust/src/os.rs b/Libraries/LibGC/Rust/src/os.rs
+index 97b37ba3..d467e24f 100644
+--- a/Libraries/LibGC/Rust/src/os.rs
++++ b/Libraries/LibGC/Rust/src/os.rs
+@@ -21,13 +21,18 @@ mod platform {
+     const MEMORY_TAG: i32 = -1;
+ 
+     pub fn reserve_zeroed(size: usize) -> Option<NonNull<u8>> {
++        // NB: FreeBSD (and Genode, whose libc is FreeBSD's) reserves address space without the flag.
++        #[cfg(not(target_os = "freebsd"))]
++        const MAP_NORESERVE: libc::c_int = libc::MAP_NORESERVE;
++        #[cfg(target_os = "freebsd")]
++        const MAP_NORESERVE: libc::c_int = 0;
+         // SAFETY: An anonymous mapping that the kernel places anywhere touches no existing memory.
+         let address = unsafe {
+             libc::mmap(
+                 core::ptr::null_mut(),
+                 size,
+                 libc::PROT_READ | libc::PROT_WRITE,
+-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
++                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | MAP_NORESERVE,
+                 MEMORY_TAG,
+                 0,
+             )
+diff --git a/Libraries/LibJS/Rust/build.rs b/Libraries/LibJS/Rust/build.rs
+index e9cd2b73..eb30a8fe 100644
+--- a/Libraries/LibJS/Rust/build.rs
++++ b/Libraries/LibJS/Rust/build.rs
+@@ -119,11 +119,12 @@ fn main() {
+     instructions::generate(&interpreter_source, &output_directory).expect("generate the frontend's instruction types");
+ 
+     let target = target();
++    let genode = env::var("TARGET").is_ok_and(|target| target.ends_with("-genode"));
+     let address_sanitizer = env::var_os("CARGO_FEATURE_ADDRESS_SANITIZER").is_some();
+     let configuration = layout_table::LayoutConfiguration {
+         heap_region_offset_mask: HEAP_REGION_SIZE - 1,
+-        // Mirrors GC::PrimitiveStorage::default_cage_size.
+-        primitive_storage_cage_offset_mask: 4 * TIB - 1,
++        // Mirrors GC::PrimitiveStorage::default_cage_size, which is smaller on Genode.
++        primitive_storage_cage_offset_mask: if genode { 32 * GIB - 1 } else { 4 * TIB - 1 },
+         // Instrumented frames need more room before the stack is considered exhausted.
+         vm_stack_space_limit: if address_sanitizer { 96 * KIB } else { 32 * KIB },
+     };
+diff --git a/Libraries/LibJS/Rust/src/compile.rs b/Libraries/LibJS/Rust/src/compile.rs
+index 3bcc2a8f..480a7336 100644
+--- a/Libraries/LibJS/Rust/src/compile.rs
++++ b/Libraries/LibJS/Rust/src/compile.rs
+@@ -1368,7 +1368,11 @@ impl PendingSharedFunctionData {
+ 
+ /// What parsing, resolving and generating code leave of the stack for what does not watch it: the small helpers that
+ /// walk a binding pattern or the like, which nest no deeper than the parser allows.
++#[cfg(not(genode))]
+ const STACK_FOR_SMALL_WALKS: usize = 1 << 20;
++/// Genode's threads have 1 MiB of stack at most, which a reserve of 1 MiB would leave none of.
++#[cfg(genode)]
++const STACK_FOR_SMALL_WALKS: usize = 128 << 10;
+ 
+ /// Parses the function of `payload` on its own and compiles its body, unless that happened before and the function's
+ /// script keeps the result. Like [`compile_parsed_program_off_thread()`], it needs no VM and so can run on any thread.
+diff --git a/Libraries/LibJS/Rust/src/jit/entry_table.rs b/Libraries/LibJS/Rust/src/jit/entry_table.rs
+index da017973..b9f99339 100644
+--- a/Libraries/LibJS/Rust/src/jit/entry_table.rs
++++ b/Libraries/LibJS/Rust/src/jit/entry_table.rs
+@@ -69,11 +69,16 @@ impl JitEntryTable {
+         // SAFETY: A fresh anonymous mapping, which no one else uses. Its pages read as zeroes until written: no owner
+         //         and no code in every slot.
+         let base = unsafe {
++            // NB: FreeBSD (and Genode, whose libc is FreeBSD's) reserves address space without the flag.
++            #[cfg(not(target_os = "freebsd"))]
++            const MAP_NORESERVE: libc::c_int = libc::MAP_NORESERVE;
++            #[cfg(target_os = "freebsd")]
++            const MAP_NORESERVE: libc::c_int = 0;
+             let base = libc::mmap(
+                 core::ptr::null_mut(),
+                 JIT_ENTRY_TABLE_SIZE,
+                 libc::PROT_READ | libc::PROT_WRITE,
+-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
++                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | MAP_NORESERVE,
+                 -1,
+                 0,
+             );
+diff --git a/Libraries/LibJS/Rust/src/work_zone.rs b/Libraries/LibJS/Rust/src/work_zone.rs
+index a2669c36..df0e6d52 100644
+--- a/Libraries/LibJS/Rust/src/work_zone.rs
++++ b/Libraries/LibJS/Rust/src/work_zone.rs
+@@ -18,7 +18,11 @@ use ak::Zone;
+ 
+ /// The most bytes that the work data of one job can take. It is address space, which costs nothing before it is
+ /// used, and it is far above what the largest source takes.
++#[cfg(not(genode))]
+ const LIMIT: usize = 1 << 34;
++/// On Genode, a component on base-hw has 256 GiB of address space (arm64), and each thread reserves its zone.
++#[cfg(genode)]
++const LIMIT: usize = 1 << 31;
+ 
+ /// The most bytes of memory that the zone keeps for the next job, about what a tree of 2^16 nodes takes with the
+ /// data of scope analysis. Nearly all jobs need less.
+diff --git a/Libraries/LibRegex/Rust/src/work_zone.rs b/Libraries/LibRegex/Rust/src/work_zone.rs
+index 1db16ca4..21992710 100644
+--- a/Libraries/LibRegex/Rust/src/work_zone.rs
++++ b/Libraries/LibRegex/Rust/src/work_zone.rs
+@@ -18,7 +18,11 @@ use ak::Zone;
+ 
+ /// The most bytes that the work data of one compile can take. It is address space, which costs nothing before it is
+ /// used, and it is far above what the largest pattern takes.
++#[cfg(not(genode))]
+ const LIMIT: usize = 1 << 34;
++/// On Genode, a component on base-hw has 256 GiB of address space (arm64), and each thread reserves its zone.
++#[cfg(genode)]
++const LIMIT: usize = 1 << 31;
+ 
+ /// The most bytes of memory that the zone keeps for the next compile. Nearly all patterns need far less.
+ const MAXIMUM_SPARE_SIZE: usize = 1024 * 1024;
+diff --git a/Libraries/LibUnicode/NumberFormat.cpp b/Libraries/LibUnicode/NumberFormat.cpp
+index 5656fe6e..add1f868 100644
+--- a/Libraries/LibUnicode/NumberFormat.cpp
++++ b/Libraries/LibUnicode/NumberFormat.cpp
+@@ -633,7 +633,7 @@ static Utf16String icu_number_format_field_to_string(i32 field, NumberFormat::Va
+         return is_unit ? "unit"_utf16 : "percentSign"_utf16;
+     case UNUM_SIGN_FIELD: {
+         auto is_negative = value.visit(
+-            [&](double number) { return signbit(number); },
++            [&](double number) { return static_cast<bool>(signbit(number)); },
+             [&](Utf16String const& number) { return number.starts_with('-'); });
+         return is_negative ? "minusSign"_utf16 : "plusSign"_utf16;
+     }
+diff --git a/Libraries/LibWasm/Engine/src/runtime/interpreter.rs b/Libraries/LibWasm/Engine/src/runtime/interpreter.rs
+index 5d0db502..bf7539d0 100644
+--- a/Libraries/LibWasm/Engine/src/runtime/interpreter.rs
++++ b/Libraries/LibWasm/Engine/src/runtime/interpreter.rs
+@@ -181,6 +181,14 @@ mod fault {
+         }
+     }
+ 
++    #[cfg(all(target_os = "freebsd", target_arch = "aarch64"))]
++    unsafe fn instruction_pointer(context: *mut libc::c_void) -> *mut usize {
++        unsafe {
++            let context = context.cast::<libc::ucontext_t>();
++            (&raw mut (*context).uc_mcontext.mc_gpregs.gp_elr).cast()
++        }
++    }
++
+     #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+     unsafe fn instruction_pointer(context: *mut libc::c_void) -> *mut usize {
+         unsafe {
+diff --git a/Libraries/LibWasm/Engine/src/runtime/jit.rs b/Libraries/LibWasm/Engine/src/runtime/jit.rs
+index 08068787..e2d72d0b 100644
+--- a/Libraries/LibWasm/Engine/src/runtime/jit.rs
++++ b/Libraries/LibWasm/Engine/src/runtime/jit.rs
+@@ -822,10 +822,15 @@ mod native {
+             libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC,
+             libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_JIT,
+         );
++        // NB: FreeBSD (and Genode, whose libc is FreeBSD's) reserves address space without the flag.
++        #[cfg(not(target_os = "freebsd"))]
++        const MAP_NORESERVE: libc::c_int = libc::MAP_NORESERVE;
++        #[cfg(target_os = "freebsd")]
++        const MAP_NORESERVE: libc::c_int = 0;
+         #[cfg(not(target_os = "macos"))]
+         let (protection, flags) = (
+             libc::PROT_READ | libc::PROT_EXEC,
+-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
++            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | MAP_NORESERVE,
+         );
+         let base = unsafe { libc::mmap(std::ptr::null_mut(), size, protection, flags, -1, 0) };
+         (base != libc::MAP_FAILED).then_some(base.cast())
+diff --git a/Libraries/LibWasm/Engine/src/runtime/memory.rs b/Libraries/LibWasm/Engine/src/runtime/memory.rs
+index 03455d79..29d0527f 100644
+--- a/Libraries/LibWasm/Engine/src/runtime/memory.rs
++++ b/Libraries/LibWasm/Engine/src/runtime/memory.rs
+@@ -333,12 +333,17 @@ unsafe impl Send for MemoryInstance {}
+ #[cfg(unix)]
+ mod platform {
+     pub unsafe fn reserve(size: usize) -> *mut u8 {
++        // NB: FreeBSD (and Genode, whose libc is FreeBSD's) reserves address space without the flag.
++        #[cfg(not(target_os = "freebsd"))]
++        const MAP_NORESERVE: libc::c_int = libc::MAP_NORESERVE;
++        #[cfg(target_os = "freebsd")]
++        const MAP_NORESERVE: libc::c_int = 0;
+         let pointer = unsafe {
+             libc::mmap(
+                 std::ptr::null_mut(),
+                 size,
+                 libc::PROT_NONE,
+-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
++                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | MAP_NORESERVE,
+                 -1,
+                 0,
+             )
+diff --git a/Libraries/LibWebCommon/Loader/UserAgent.h b/Libraries/LibWebCommon/Loader/UserAgent.h
+index fc2dc719..b620b715 100644
+--- a/Libraries/LibWebCommon/Loader/UserAgent.h
++++ b/Libraries/LibWebCommon/Loader/UserAgent.h
+@@ -44,6 +44,8 @@ namespace Web {
+ #    define OS_STRING "iOS"
+ #elif defined(AK_OS_WINDOWS)
+ #    define OS_STRING "Windows"
++#elif defined(AK_OS_GENODE)
++#    define OS_STRING "Genode"
+ #elif defined(AK_OS_FREEBSD)
+ #    define OS_STRING "FreeBSD"
+ #elif defined(AK_OS_OPENBSD)
+diff --git a/Services/Compositor/FontSkia.cpp b/Services/Compositor/FontSkia.cpp
+index 1ce2160a..310d17c3 100644
+--- a/Services/Compositor/FontSkia.cpp
++++ b/Services/Compositor/FontSkia.cpp
+@@ -40,7 +40,7 @@
+ using Compositor::FontRasterizer;
+ 
+ static FontRasterizer s_font_rasterizer { FontRasterizer::Platform };
+-static bool s_use_test_font_rendering { false };
++[[maybe_unused]] static bool s_use_test_font_rendering { false };
+ 
+ #if defined(USE_FONTCONFIG)
+ static SkFontHinting to_skia_hinting(Gfx::FontHintingStyle style)
