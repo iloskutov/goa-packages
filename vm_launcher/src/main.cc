@@ -295,6 +295,8 @@ struct Vm_launcher::Main : Sandbox::State_handler
 					g.attribute("bootargs", c.attribute_value("value", String<1024>())); });
 				if (vm.has_sub_node("rtc"))
 					g.attribute("rtc", "yes");
+				if (vm.has_attribute("exit_stats_s"))
+					g.attribute("exit_stats_s", vm.attribute_value("exit_stats_s", 0U));
 				g.node("vfs", [&] {
 					g.node("dir", [&] {
 						g.attribute("name", "dev");

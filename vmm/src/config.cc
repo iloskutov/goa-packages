@@ -54,6 +54,7 @@ void Vmm::Config::update(Node const &node)
 	_cpu_type    = node.attribute_value("cpu_type",    Name("arm,cortex-a15"));
 	_gic_version = node.attribute_value("gic_version", 2U);
 	_rtc         = node.attribute_value("rtc",         false);
+	_exit_stats_s = node.attribute_value("exit_stats_s", 0U);
 	_bootargs    = node.attribute_value("bootargs",    Arguments("console=ttyAMA0"));
 
 	if (_gic_version < 2 || _gic_version > 3) {

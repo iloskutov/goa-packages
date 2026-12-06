@@ -83,6 +83,8 @@ class Vmm::Vm
 		~Vm();
 
 		Mmio_bus & bus() { return _bus; }
+
+		unsigned exit_stats_s() const { return _config.exit_stats_s(); }
 		Cpu      & boot_cpu();
 
 		template <typename F>

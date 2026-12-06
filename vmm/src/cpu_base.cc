@@ -166,6 +166,56 @@ void Cpu_base::_handle_irq(Vcpu_state &state)
 }
 
 
+void Cpu_base::_count_exit(Vcpu_state &state)
+{
+	using Reason = Exit_stats::Reason;
+
+	bool injected = true;
+	switch (state.irqs.last_irq) {
+	case VTIMER_IRQ:          _exit_stats.count(Reason::VTIMER); break;
+	case VT_MAINTAINANCE_IRQ: _exit_stats.count(Reason::EOI);    break;
+	default:                  injected = false;
+	}
+
+	switch (state.exception_type) {
+	case Cpu::NO_EXCEPTION:
+		if (!injected) _exit_stats.count(Reason::RECALL);
+		break;
+	case Cpu::AARCH64_IRQ:
+		if (!injected) _exit_stats.count(Reason::IRQ);
+		break;
+	case Cpu::AARCH64_SYNC:
+		switch (Esr::Ec::get(state.esr_el2)) {
+		case Esr::Ec::HVC_32: [[fallthrough]];
+		case Esr::Ec::HVC: _exit_stats.count(Reason::HVC); break;
+		case Esr::Ec::MRC_MCR: [[fallthrough]];
+		case Esr::Ec::MRS_MSR:
+		{
+			using Iss = System_register::Iss;
+			Iss::access_t const v = state.esr_el2;
+			if (Iss::mask_encoding(v) == Iss::value(3, 12, 0, 11, 5)) {
+				_exit_stats.count(Reason::SGI);
+				break;
+			}
+			_exit_stats.sysreg(Iss::Opcode0::get(v) << 16 | Iss::Opcode1::get(v) << 12
+			                 | Iss::Crn::get(v) << 8 | Iss::Crm::get(v) << 4
+			                 | Iss::Opcode2::get(v));
+			break;
+		}
+		case Esr::Ec::DA:
+			_exit_stats.mmio(((state.hpfar_el2 >> 4) << 12) | (state.far_el2 & 0xfff));
+			break;
+		case Esr::Ec::WFI: _exit_stats.count(Reason::WFI); break;
+		default:           _exit_stats.count(Reason::OTHER);
+		}
+		break;
+	default:
+		_exit_stats.count(Reason::OTHER);
+	}
+	_exit_stats.signal(cpu_id());
+}
+
+
 void Cpu_base::_handle_hyper_call(Vcpu_state &state)
 {
 	switch(state.reg(0)) {
@@ -256,4 +306,5 @@ Cpu_base::Cpu_base(Vm                    &vm,
   _vm_handler(*this, ep),
   _vm_vcpu(_vm_session, heap, _vm_handler, _exit_config),
   _gic(*this, gic, bus),
-  _timer(env, ep, _gic.irq(VTIMER_IRQ), *this) { }
+  _timer(env, ep, _gic.irq(VTIMER_IRQ), *this),
+  _exit_stats(vm.exit_stats_s()) { }

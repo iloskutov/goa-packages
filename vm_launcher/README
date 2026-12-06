@@ -29,7 +29,8 @@ Description:
 
 :vm: 'ram' of the guest (default 512M), 'cpus' (1), 'first_cpu' (0),
   the host CPU of the first vCPU (the VMM's 'cpu_first'), 'cpu_type'
-  (arm,cortex-a53) and 'gic_version' (3) of the VMM.
+  (arm,cortex-a53), 'gic_version' (3) and 'exit_stats_s' (none) of the
+  VMM.
 
 :kernel, initrd: a file of a file system, the kernel and the initrd of
   the guest. A file is on the file system 'vm' unless 'fs' names another

@@ -16,6 +16,7 @@
 #define _SRC__SERVER__VMM__CPU_BASE_H_
 
 #include <exception.h>
+#include <exit_stats.h>
 #include <generic_timer.h>
 #include <state.h>
 
@@ -97,6 +98,8 @@ class Vmm::Cpu_base
 
 			_vm_vcpu.with_state([this, handler](Genode::Vcpu_state &vmstate) {
 				Vmm::Vcpu_state &state = static_cast<Vmm::Vcpu_state &>(vmstate);
+				if (_exit_stats.enabled())
+					_count_exit(state);
 				try {
 					if (active()) {
 						handle_exception(state);
@@ -278,6 +281,10 @@ class Vmm::Cpu_base
 
 		Gic::Gicd_banked _gic;
 		Generic_timer    _timer;
+
+		Exit_stats       _exit_stats;
+
+		void _count_exit(Vcpu_state &state);
 
 		void _handle_startup(Vcpu_state &state);
 		bool _handle_sys_reg(Vcpu_state &state);

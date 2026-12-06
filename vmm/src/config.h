@@ -133,6 +133,7 @@ class Vmm::Config
 		Name          _cpu_type    {   };
 		unsigned      _gic_version { 0 };
 		bool          _rtc         { false };
+		unsigned      _exit_stats_s { 0 };
 		Arguments     _bootargs    {   };
 
 		List_model<Virtio_device> _model {};
@@ -157,6 +158,7 @@ class Vmm::Config
 		unsigned  cpu_first()   const { return _cpu_first;   }
 		unsigned  gic_version() const { return _gic_version; }
 		bool      rtc()         const { return _rtc;         }
+		unsigned  exit_stats_s() const { return _exit_stats_s; }
 
 		template <typename FN>
 		void for_each_virtio_device(FN const &fn) const {

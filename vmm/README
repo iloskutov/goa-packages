@@ -29,6 +29,8 @@ Differences to upstream:
   touch points;
 - 'cpu_first' places the vCPUs on the host CPUs from that index on
   (upstream from CPU 0);
+- 'exit_stats_s' logs every that many seconds the exits of each vCPU by
+  reason and the guest pages of the most MMIO accesses (exit_stats.h);
 - a block device answers GET_ID with its name and completes any other
   request it does not know as UNSUPPORTED (upstream left it pending, udev
   waited forever);
