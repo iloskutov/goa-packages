@@ -49,17 +49,43 @@ void Lvgl_genode::Runtime::run()
 
 	uint32_t next_ms = 0;
 	_in_lvgl = true;
+	_flushed = false;
 	Libc::with_libc([&] {
 		do {
 			_again  = false;
+			for (Window *w = _windows.first(); w; w = w->next())
+				w->_read_input();
 			next_ms = lv_timer_handler();
 		} while (_again);
 	});
 	_in_lvgl = false;
 
 	/* LV_NO_TIMER_READY: nothing pending, a signal wakes us up */
-	if (next_ms != LV_NO_TIMER_READY)
+	bool const pending = (next_ms != LV_NO_TIMER_READY);
+
+	/* drawing goes on: the next round at the next frame on screen */
+	_sync(pending && _flushed);
+	if (_synced) {
+		/* not from the timeout's handler, 'discard' would wait for it */
+		if (_timeout.scheduled())
+			_timeout.discard();
+		return;
+	}
+
+	if (pending)
 		_timeout.schedule(Microseconds { 1000*uint64_t(next_ms ? next_ms : 1) });
+}
+
+
+void Lvgl_genode::Runtime::_sync(bool synced)
+{
+	if (_synced == synced)
+		return;
+
+	_synced = synced;
+	for (Window *w = _windows.first(); w; w = w->next())
+		w->_gui.framebuffer.sync_sigh(synced ? w->_sync_handler
+		                                     : Signal_context_capability());
 }
 
 
@@ -125,6 +151,7 @@ void Lvgl_genode::Window::_flush(lv_display_t *display, lv_area_t const *area, u
 		input += w._size.w;
 	}
 
+	w._runtime._flushed = true;
 	w._gui.framebuffer.refresh(Gui::Rect { Gui::Point { area->x1, area->y1 },
 	                                       Area { width, height } });
 	lv_display_flush_ready(display);
@@ -254,8 +281,18 @@ void Lvgl_genode::Window::_apply_size(Area size)
 		if (!_display) {
 			_display = lv_display_create(int32_t(size.w), int32_t(size.h));
 			lv_display_set_user_data(_display, this);
-			if (!_perf_monitor)
+			if (!_perf_monitor) {
 				lv_sysmon_performance_pause(_display);
+
+				/*
+				 * As LVGL without the monitor: the refresh timer pauses at
+				 * each refresh, an invalidated area resumes it
+				 */
+				lv_display_add_event_cb(_display, [] (lv_event_t *e) {
+					lv_timer_pause(lv_display_get_refr_timer(
+						(lv_display_t *)lv_event_get_target(e))); },
+					LV_EVENT_REFR_START, nullptr);
+			}
 			lv_display_set_color_format(_display, _alpha ? LV_COLOR_FORMAT_ARGB8888
 			                                             : LV_COLOR_FORMAT_XRGB8888);
 			lv_display_set_buffers(_display, _render_buf, nullptr, buf_size,
@@ -268,6 +305,9 @@ void Lvgl_genode::Window::_apply_size(Area size)
 			lv_indev_set_read_cb(_pointer, _read_pointer);
 			lv_indev_set_display(_pointer, _display);
 
+			/* read at input signals, LVGL polls only while pressed */
+			lv_indev_set_mode(_pointer, LV_INDEV_MODE_EVENT);
+
 			_group  = lv_group_create();
 			_keypad = lv_indev_create();
 			lv_indev_set_user_data(_keypad, this);
@@ -275,6 +315,7 @@ void Lvgl_genode::Window::_apply_size(Area size)
 			lv_indev_set_read_cb(_keypad, _read_keypad);
 			lv_indev_set_display(_keypad, _display);
 			lv_indev_set_group(_keypad, _group);
+			lv_indev_set_mode(_keypad, LV_INDEV_MODE_EVENT);
 
 			/* objects that take keys, created by 'create', join the group */
 			lv_group_set_default(_group);
@@ -409,9 +450,32 @@ void Lvgl_genode::Window::_handle_input()
 		});
 	});
 
+	_input_unread = true;
+
 	if (_display)
 		_runtime.run();
 }
+
+
+/*
+ * In event mode, LVGL reads once per call: one call for the pointer, one
+ * per queued key
+ */
+void Lvgl_genode::Window::_read_input()
+{
+	if (!_input_unread || !_display)
+		return;
+
+	_input_unread = false;
+	lv_indev_read(_pointer);
+
+	/* bounded: LVGL skips the read while a screen animation runs */
+	for (unsigned i = 0; i < KEYS && _keys_tail != _keys_head; i++)
+		lv_indev_read(_keypad);
+}
+
+
+void Lvgl_genode::Window::_handle_sync() { _runtime.run(); }
 
 
 Lvgl_genode::Window::Window(Env &env, Lvgl_genode::Runtime &runtime, Ui &ui, char const *label,
@@ -421,8 +485,15 @@ Lvgl_genode::Window::Window(Env &env, Lvgl_genode::Runtime &runtime, Ui &ui, cha
 	_alpha(alpha == TRANSLUCENT),
 	_gui_label(label), _gui(env, label)
 {
+	_runtime._windows.insert(this);
+	if (_runtime._synced)
+		_gui.framebuffer.sync_sigh(_sync_handler);
+
 	_gui.input.sigh(_input_handler);
 	_gui.info_sigh(_mode_handler);
 
 	_handle_mode();
 }
+
+
+Lvgl_genode::Window::~Window() { _runtime._windows.remove(this); }

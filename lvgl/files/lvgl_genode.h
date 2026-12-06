@@ -34,6 +34,7 @@
 #include <base/attached_dataspace.h>
 #include <gui_session/connection.h>
 #include <timer_session/connection.h>
+#include <util/list.h>
 #include <util/reconstructible.h>
 
 #include <lvgl/lvgl.h>
@@ -57,6 +58,12 @@ class Lvgl_genode::Runtime : Genode::Noncopyable
 
 		bool _in_lvgl = false;   /* in 'lv_timer_handler' */
 		bool _again   = false;   /* a round was asked for meanwhile */
+		bool _flushed = false;   /* a window drew in this round */
+		bool _synced  = false;   /* the windows' sync starts the next round */
+
+		Genode::List<Window> _windows { };
+
+		void _sync(bool);
 
 		Timer::One_shot_timeout<Runtime> _timeout {
 			_timer, *this, &Runtime::_handle_timeout };
@@ -75,6 +82,12 @@ class Lvgl_genode::Runtime : Genode::Noncopyable
 		 * LVGL waits in the libc for its draw threads, the libc dispatches
 		 * further signals meanwhile: a call during LVGL's round does not
 		 * enter LVGL again, the round is repeated instead.
+		 *
+		 * After a round that drew, the next one waits for the GUI server's
+		 * sync instead of LVGL's timer. The GUI server sends it only to a
+		 * window with a pixel on screen: a hidden app stops drawing. A
+		 * round without drawing waits for LVGL's timer, nothing (input in
+		 * event mode) or a signal.
 		 */
 		void run();
 
@@ -82,8 +95,11 @@ class Lvgl_genode::Runtime : Genode::Noncopyable
 };
 
 
-class Lvgl_genode::Window : Genode::Noncopyable
+class Lvgl_genode::Window : Genode::Noncopyable, private Genode::List<Window>::Element
 {
+	friend class Runtime;
+	friend class Genode::List<Window>;
+
 	public:
 
 		/*
@@ -162,8 +178,15 @@ class Lvgl_genode::Window : Genode::Noncopyable
 		Genode::Signal_handler<Window> _input_handler {
 			_env.ep(), *this, &Window::_handle_input };
 
+		Genode::Signal_handler<Window> _sync_handler {
+			_env.ep(), *this, &Window::_handle_sync };
+
+		bool _input_unread = false;   /* input not yet given to LVGL */
+
 		void _handle_mode();
 		void _handle_input();
+		void _handle_sync();
+		void _read_input();
 
 		void _apply_size(Area);
 
@@ -184,6 +207,8 @@ class Lvgl_genode::Window : Genode::Noncopyable
 		 */
 		Window(Genode::Env &, Runtime &, Ui &, char const *label,
 		       bool verbose_input = false, Alpha alpha = OPAQUE);
+
+		~Window();
 
 		Window(Window const &) = delete;
 		Window &operator = (Window const &) = delete;
