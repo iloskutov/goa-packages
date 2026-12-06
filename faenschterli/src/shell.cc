@@ -976,15 +976,28 @@ struct Faenschterli::Main : Action
 
 	Status_bar _status  { };
 
-	/* the clock of the status bar, from the RTC each second */
+	/*
+	 * The clock of the status bar, from the RTC at the start of each
+	 * minute: the shell wakes once a minute, not each second
+	 */
 	Rtc::Connection _rtc { _env };
 
 	lv_timer_t *_clock_timer = nullptr;
 
+	void _update_clock()
+	{
+		Rtc::Timestamp const ts = _rtc.current_time();
+		_status.clock(ts);
+
+		/* shortly after the next minute starts */
+		unsigned const second = ts.second < 60 ? ts.second : 59;
+		lv_timer_set_period(_clock_timer, (60 - second)*1000 + 100);
+	}
+
 	static void _clock_tick(lv_timer_t *t)
 	{
 		Main &main = *(Main *)lv_timer_get_user_data(t);
-		main._status.clock(main._rtc.current_time());
+		main._update_clock();
 	}
 	Button_bar _buttons { *this };
 	Pages      _pages   { *this, _catalog };
@@ -1538,7 +1551,7 @@ struct Faenschterli::Main : Action
 		_notification_timer = _one_shot(_notification_timeout, *this);
 		_volume_timer       = _one_shot(_volume_timeout,       *this);
 		_clock_timer        = lv_timer_create(_clock_tick, 1000, this);
-		_status.clock(_rtc.current_time());
+		_update_clock();
 
 		_window_list.sigh(_window_list_handler);
 		_catalog_rom.sigh(_catalog_handler);

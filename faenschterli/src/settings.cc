@@ -6,7 +6,8 @@
  * A child of the shell's pkg, it runs with the shell. Pages as in
  * Android's Settings: the start page, Network & internet
  * (Wi-Fi and mobile data with their switches), Wi-Fi (the switch, the
- * access points, the saved networks) and About phone. What they show comes
+ * access points, the saved networks), Display (the screen timeout: no touch
+ * and no key for that long turn the panel off and lock) and About phone. What they show comes
  * from Chacheli's ROM "settings"; a switch or a tap reports a request
  * "settings_request" (the protocol of lf's requests: an id above the
  * highest one answered, an action), whose answer comes in the ROM
@@ -117,18 +118,21 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 	}
 
 	void _send(char const *action, Ssid const &ssid = Ssid(),
-	           char const *passphrase = nullptr)
+	           char const *passphrase = nullptr, Value const &seconds = Value())
 	{
 		_id = Genode::max(_id, _highest_answered()) + 1;
 		_pending = _id;
 
-		Genode::log("settings: ", action, ssid.valid() ? " " : "", ssid);
+		Genode::log("settings: ", action, ssid.valid() ? " " : "", ssid,
+		            seconds.valid() ? " " : "", seconds);
 
 		_request.generate([&] (Genode::Generator &g) {
 			g.attribute("id",     _id);
 			g.attribute("action", action);
 			if (ssid.valid())
 				g.attribute("ssid", ssid);
+			if (seconds.valid())
+				g.attribute("seconds", seconds);
 			if (passphrase && passphrase[0])
 				g.attribute("passphrase", passphrase); });
 	}
@@ -180,13 +184,13 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 
 	lv_obj_t *_screen = nullptr;
 	lv_obj_t *_home = nullptr, *_network = nullptr, *_wifi = nullptr,
-	         *_saved = nullptr, *_about = nullptr;
+	         *_saved = nullptr, *_display = nullptr, *_about = nullptr;
 
 	lv_obj_t *_current = nullptr;
 
 	void _show(lv_obj_t *page)
 	{
-		lv_obj_t *pages[] = { _home, _network, _wifi, _saved, _about };
+		lv_obj_t *pages[] = { _home, _network, _wifi, _saved, _display, _about };
 		for (lv_obj_t *p : pages)
 			lv_obj_set_hidden(p, p != page);
 		_current = page;
@@ -196,6 +200,7 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 	static void _go_network(lv_event_t *e) { _main(e)._show(_main(e)._network); }
 	static void _go_wifi   (lv_event_t *e) { _main(e)._show(_main(e)._wifi); }
 	static void _go_saved  (lv_event_t *e) { _main(e)._show(_main(e)._saved); }
+	static void _go_display(lv_event_t *e) { _main(e)._show(_main(e)._display); }
 	static void _go_about  (lv_event_t *e) { _main(e)._show(_main(e)._about); }
 
 	/**
@@ -459,7 +464,7 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 	 * Start page and Network & internet
 	 */
 
-	Row _home_network { }, _home_about { };
+	Row _home_network { }, _home_display { }, _home_about { };
 	Row _wifi_row { }, _data_row { };
 
 	static void _wifi_switched(lv_event_t *e)
@@ -481,8 +486,9 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 		lv_obj_t *content = nullptr;
 		_home = _page("Settings", nullptr, content);
 
-		_home_network = _row(content, LV_SYMBOL_WIFI, "Network & internet", false, _go_network);
-		_home_about   = _row(content, LV_SYMBOL_CALL, "About phone",        false, _go_about);
+		_home_network = _row(content, LV_SYMBOL_WIFI,     "Network & internet", false, _go_network);
+		_home_display = _row(content, LV_SYMBOL_EYE_OPEN, "Display",            false, _go_display);
+		_home_about   = _row(content, LV_SYMBOL_CALL,     "About phone",        false, _go_about);
 
 		_network = _page("Network & internet", _go_home, content);
 
@@ -499,6 +505,7 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 
 		_subtitle(_home_network, Text("Wi-Fi: ", _wifi_text(w), " · ",
 		                              _data_on() ? "data on" : "data off").string());
+		_subtitle(_home_display, Text("Screen timeout: ", _timeout_text()).string());
 		_subtitle(_home_about, _state.node().attribute_value("model", Value()).string());
 
 		_subtitle(_wifi_row, _wifi_text(w).string());
@@ -818,6 +825,72 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 
 
 	/*
+	 * Display
+	 */
+
+	struct Timeout { unsigned s; char const *text; };
+
+	static constexpr Timeout _timeouts[] {
+		{ 15, "15 seconds" }, { 30, "30 seconds" }, { 60, "1 minute" },
+		{ 120, "2 minutes" }, { 300, "5 minutes" }, { 600, "10 minutes" },
+		{ 1800, "30 minutes" }, { 0, "Never" } };
+
+	enum { NUM_TIMEOUTS = sizeof(_timeouts)/sizeof(_timeouts[0]) };
+
+	Row _timeout_rows[NUM_TIMEOUTS] { };
+
+	/* the timeout of "settings", false without one */
+	bool _timeout_s(unsigned &s) const
+	{
+		bool found = false;
+		_state.node().with_optional_sub_node("screen", [&] (Node const &screen) {
+			found = screen.has_attribute("timeout_s");
+			s     = screen.attribute_value("timeout_s", 0u); });
+		return found;
+	}
+
+	Text _timeout_text() const
+	{
+		unsigned s = 0;
+		if (!_timeout_s(s))
+			return "Unknown";
+		for (Timeout const &t : _timeouts)
+			if (t.s == s)
+				return t.text;
+		return Text(s, " seconds");
+	}
+
+	static void _timeout_clicked(lv_event_t *e)
+	{
+		Main &main = _main(e);
+		unsigned const s = _timeouts[_index(e)].s;
+		main._send("screen_timeout", Ssid(), nullptr, Value(s));
+	}
+
+	void _create_display()
+	{
+		lv_obj_t *content = nullptr;
+		_display = _page("Display", _go_home, content);
+
+		_section(content, "Screen timeout");
+		for (unsigned i = 0; i < NUM_TIMEOUTS; i++) {
+			_timeout_rows[i] = _row(content, "", _timeouts[i].text, false,
+			                        _timeout_clicked, (void *)uintptr_t(i));
+			_subtitle(_timeout_rows[i], "");
+		}
+	}
+
+	void _update_display()
+	{
+		unsigned s = 0;
+		bool const known = _timeout_s(s);
+		for (unsigned i = 0; i < NUM_TIMEOUTS; i++)
+			lv_label_set_text(_timeout_rows[i].icon,
+			                  known && _timeouts[i].s == s ? LV_SYMBOL_OK : "");
+	}
+
+
+	/*
 	 * About phone
 	 */
 
@@ -871,6 +944,7 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 			return;
 		_update_home();
 		_update_wifi();
+		_update_display();
 		_update_about();
 	}
 
@@ -906,6 +980,7 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 
 		_create_home();
 		_create_wifi();
+		_create_display();
 		_create_about();
 		_create_ask();
 		_create_offer();
