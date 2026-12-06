@@ -128,7 +128,7 @@ diff --git a/Meta/CMake/compile_options.cmake b/Meta/CMake/compile_options.cmake
 index 6f7e1549..c84df89a 100644
 --- a/Meta/CMake/compile_options.cmake
 +++ b/Meta/CMake/compile_options.cmake
-@@ -273,7 +273,7 @@ if (NOT WIN32 AND NOT APPLE AND NOT ENABLE_FUZZERS)
+@@ -273,7 +273,7 @@
      # NOTE: Assume ELF
      # NOTE: --no-undefined is not compatible with clang sanitizer runtimes
      # NOTE: Some BSDs don't export all symbols from LibC so we can't use --no-undefined
@@ -137,6 +137,18 @@ index 6f7e1549..c84df89a 100644
          add_link_options(LINKER:--allow-shlib-undefined)
          add_link_options(LINKER:-z,undefs)
      else()
+@@ -305,7 +305,10 @@
+     endif()
+ elseif (CMAKE_BUILD_TYPE STREQUAL "Release")
+     if (NOT MSVC)
+-        add_cxx_compile_options(-O3)
++        # Genode: the optimization level of the build (CMAKE_CXX_FLAGS_RELEASE)
++        if (NOT GENODE)
++            add_cxx_compile_options(-O3)
++        endif()
+ 
+         # Line tables, inlined frames included, are what symbolicating a crash report needs.
+         if (LADYBIRD_GENERATE_SYMBOL_FILES)
 diff --git a/Meta/CMake/ladybird_helper_processes.cmake b/Meta/CMake/ladybird_helper_processes.cmake
 index fa686bce..fc238ebd 100644
 --- a/Meta/CMake/ladybird_helper_processes.cmake

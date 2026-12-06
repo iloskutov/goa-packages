@@ -22,7 +22,7 @@ DEFS := $(PUBLIC_DEFS) -DNDEBUG -DSKIA_IMPLEMENTATION=1 \
         -DSKCMS_IMPLEMENTATION=1 -DSKCMS_DISABLE_HSW -DSKCMS_DISABLE_SKX \
         -DSK_GAMMA_APPLY_TO_A8
 
-SKIA_CXXFLAGS := -std=c++20 -O3 -fno-exceptions -fno-rtti -fstrict-aliasing \
+SKIA_CXXFLAGS := -std=c++20 -fno-exceptions -fno-rtti -fstrict-aliasing \
                  -fvisibility=hidden -fvisibility-inlines-hidden \
                  -ffunction-sections -fdata-sections
 

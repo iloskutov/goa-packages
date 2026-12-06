@@ -10,6 +10,12 @@ CARGO_ENV       := RUSTC=$(RUST_TOOLCHAIN_DIR)/bin/rustc RUSTC_BOOTSTRAP=1 \
                    RUST_TARGET_PATH=$(RUST_TARGET_DIR) RUSTFLAGS="-Zunstable-options" \
                    RUST_LIBC_UNSTABLE_FREEBSD_VERSION=12 RUST_STD_FREEBSD_12_ABI=1
 
+# the optimization level of the build (Goa's CFLAGS), else opt-level 3
+OLEVEL := $(lastword $(filter -O%,$(CFLAGS)))
+ifneq ($(OLEVEL),)
+CARGO_ENV += CARGO_PROFILE_RELEASE_OPT_LEVEL=$(subst g,1,$(patsubst -O%,%,$(OLEVEL)))
+endif
+
 RUST_LIB := rs/target/$(RUST_TARGET)/release/libtest_rust.a
 
 all: test-rust

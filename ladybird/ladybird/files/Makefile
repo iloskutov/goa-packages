@@ -72,6 +72,13 @@ export RUST_LIBC_UNSTABLE_FREEBSD_VERSION := 12
 export RUST_STD_FREEBSD_12_ABI := 1
 CLANG_RESOURCE_DIR := $(shell $(LLVM_BIN)/clang -print-resource-dir)
 
+# the optimization level of the build (Goa's CFLAGS), for CMake's Release
+# (else -O3) and for cargo's release profile (else opt-level 3)
+OLEVEL := $(lastword $(filter -O%,$(CFLAGS)))
+ifneq ($(OLEVEL),)
+export CARGO_PROFILE_RELEASE_OPT_LEVEL := $(subst g,1,$(patsubst -O%,%,$(OLEVEL)))
+endif
+
 export CFLAGS_aarch64_unknown_genode := --target=aarch64-none-elf -femulated-tls -fPIC $(GENODE_CPPFLAGS) -isystem $(CLANG_RESOURCE_DIR)/include
 export CXXFLAGS_aarch64_unknown_genode := $(CFLAGS_aarch64_unknown_genode)
 
@@ -81,6 +88,8 @@ CMAKE_ARGS := -G Ninja \
               -DGENODE_CLANG_RESOURCE_DIR=$(CLANG_RESOURCE_DIR) \
               -DCMAKE_TOOLCHAIN_FILE=$(GENODE_DIR)/cmake/Genode.toolchain.cmake \
               -DCMAKE_BUILD_TYPE=Release \
+              "-DCMAKE_C_FLAGS_RELEASE=$(OLEVEL) -DNDEBUG" \
+              "-DCMAKE_CXX_FLAGS_RELEASE=$(OLEVEL) -DNDEBUG" \
               "-DGENODE_CPPFLAGS=$(GENODE_CPPFLAGS)" \
               "-DGENODE_INCLUDE_DIRS=$(subst $(space),$(semicolon),$(GENODE_INCLUDE_DIRS))" \
               "-DGENODE_LINK_CC=$(CC)" \

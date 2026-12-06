@@ -33,6 +33,7 @@ CONFIGURE_ARGS := --enable-cross-compile --target-os=none --arch=aarch64 \
                   --ranlib=$(CROSS_DEV_PREFIX)ranlib \
                   --strip=$(CROSS_DEV_PREFIX)strip \
                   --extra-cflags="$(CPPFLAGS) $(CFLAGS)" \
+                  --optflags="$(lastword $(filter -O%,$(CFLAGS)))" \
                   --prefix=/ \
                   --enable-shared --disable-static --enable-pic \
                   --enable-pthreads --disable-symver \
