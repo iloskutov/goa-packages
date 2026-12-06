@@ -6,6 +6,9 @@ URL(lvgl) := https://github.com/lvgl/lvgl/archive/refs/tags/v$(VERSION).tar.gz
 SHA(lvgl) := b20ee3acc1bba13c62d854f9ebd62e4c51e0b443b1e0225892e86442defa84df
 DIR(lvgl) := src/lvgl
 
+PATCHES   := patches/steady_cursor.patch
+PATCH_OPT := -p1 -d src/lvgl
+
 #
 # Only the library: the archive also holds demos, docs, and tests (100 MiB)
 #

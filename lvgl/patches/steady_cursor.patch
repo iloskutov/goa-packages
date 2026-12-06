@@ -1,0 +1,16 @@
+A steady text cursor: LVGL's animation timer runs at the refresh period
+while any animation exists, so a blinking cursor wakes the app 60 times
+per second although the cursor changes every 400 ms.
+
+diff --git a/src/themes/default/lv_theme_default.c b/src/themes/default/lv_theme_default.c
+--- a/src/themes/default/lv_theme_default.c
++++ b/src/themes/default/lv_theme_default.c
+@@ -531,7 +531,7 @@
+     lv_style_set_border_width(&theme->styles.ta_cursor, LV_DPX_CALC(theme->disp_dpi, 2));
+     lv_style_set_pad_left(&theme->styles.ta_cursor, - LV_DPX_CALC(theme->disp_dpi, 1));
+     lv_style_set_border_side(&theme->styles.ta_cursor, LV_BORDER_SIDE_LEFT);
+-    lv_style_set_anim_duration(&theme->styles.ta_cursor, 400);
++    lv_style_set_anim_duration(&theme->styles.ta_cursor, 0);
+ 
+     style_init_reset(&theme->styles.ta_placeholder);
+     lv_style_set_text_color(&theme->styles.ta_placeholder,
