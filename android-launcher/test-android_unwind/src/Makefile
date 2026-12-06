@@ -8,7 +8,7 @@
 
 TOOL := $(CROSS_DEV_PREFIX)g++
 
-FLAGS := -O2 -fPIC -nostdlib -Wall -Wextra -Werror
+FLAGS := $(lastword $(filter -O%,$(CFLAGS))) -fPIC -nostdlib -Wall -Wextra -Werror
 
 all: test-android_unwind
 
