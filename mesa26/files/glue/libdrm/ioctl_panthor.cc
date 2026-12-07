@@ -1069,6 +1069,17 @@ struct Panthor_drm::Device
 		/* the deadline hint cannot be converted for every slice, drop it */
 		flags &= ~(uint32_t)SYNCOBJ_WAIT_FLAGS_WAIT_DEADLINE;
 
+		/* a single timeline point, known or learned to be signalled */
+		bool const one_point = timeline && points && count == 1
+		                    && !(flags & SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE);
+		if (one_point) {
+			Mutex_guard guard { _mutex };
+			if (_known_signalled(handles[0], points[0])) {
+				first_signaled = 0;
+				return 0;
+			}
+		}
+
 		for (;;) {
 			int64_t const remaining = _relative(timeout_abs_ns);
 			int64_t const slice     = min(remaining, (int64_t)WAIT_SLICE_NS);
@@ -1119,6 +1130,8 @@ struct Panthor_drm::Device
 				err = _execute(msg);
 				if (!err)
 					first_signaled = *first;
+				if (!err && one_point)
+					_note_signalled(handles[0], points[0]);
 			}
 
 			/* time-out of a slice that was shorter than the caller's */
@@ -1127,6 +1140,57 @@ struct Panthor_drm::Device
 
 			return _result(err);
 		}
+	}
+
+	/*
+	 * Points of timeline syncobjs known to have signalled
+	 *
+	 * A timeline signals its points in order: once a wait for point P
+	 * succeeded, a wait for a point up to P needs no message. Panfrost asks
+	 * so for every buffer object it reuses or maps ('panthor_kmod_bo_wait'),
+	 * mostly for points that signalled long ago. One entry per slot, by the
+	 * handle; an entry is dropped when its syncobj is created, destroyed,
+	 * reset, signalled, imported into or transferred into.
+	 */
+	struct Signalled { uint32_t handle; uint64_t point; };
+
+	enum { SIGNALLED_SLOTS = 64 };
+
+	Signalled _signalled[SIGNALLED_SLOTS] { };
+
+	/* the following three must be called with the mutex held */
+
+	bool _known_signalled(uint32_t handle, uint64_t point) const
+	{
+		Signalled const &s = _signalled[handle % SIGNALLED_SLOTS];
+		return point && s.handle == handle && point <= s.point;
+	}
+
+	void _note_signalled(uint32_t handle, uint64_t point)
+	{
+		Signalled &s = _signalled[handle % SIGNALLED_SLOTS];
+		if (!point || !handle)
+			return;
+		if (s.handle != handle)
+			s = { handle, point };
+		else if (point > s.point)
+			s.point = point;
+	}
+
+	void _forget_signalled(uint32_t handle)
+	{
+		Signalled &s = _signalled[handle % SIGNALLED_SLOTS];
+		if (s.handle == handle)
+			s = { };
+	}
+
+	void _forget_signalled(uint32_t const *handles, uint32_t count)
+	{
+		if (!handles)
+			return;
+		Mutex_guard guard { _mutex };
+		for (uint32_t i = 0; i < count && i < MAX_ELEMENTS; i++)
+			_forget_signalled(handles[i]);
 	}
 
 	int _syncobj_wait(drm_syncobj_wait &arg)
@@ -1451,22 +1515,41 @@ struct Panthor_drm::Device
 			return _gem_close(*(drm_gem_close *)arg);
 
 		case command_number(DRM_IOCTL_SYNCOBJ_CREATE):
-			return _simple<drm_syncobj_create, Syncobj_create>(
-				Op::SYNCOBJ_CREATE, *(drm_syncobj_create *)arg);
+		{
+			drm_syncobj_create &a = *(drm_syncobj_create *)arg;
+			int const ret = _simple<drm_syncobj_create, Syncobj_create>(
+				Op::SYNCOBJ_CREATE, a);
+			if (!ret) _forget_signalled(&a.handle, 1);
+			return ret;
+		}
 
 		case command_number(DRM_IOCTL_SYNCOBJ_DESTROY):
+		{
+			drm_syncobj_destroy &a = *(drm_syncobj_destroy *)arg;
+			_forget_signalled(&a.handle, 1);
 			return _simple<drm_syncobj_destroy, Syncobj_destroy>(
-				Op::SYNCOBJ_DESTROY, *(drm_syncobj_destroy *)arg);
+				Op::SYNCOBJ_DESTROY, a);
+		}
 
 		case command_number(DRM_IOCTL_SYNCOBJ_TRANSFER):
+		{
+			drm_syncobj_transfer &a = *(drm_syncobj_transfer *)arg;
+			_forget_signalled(&a.dst_handle, 1);
 			return _simple<drm_syncobj_transfer, Syncobj_transfer>(
-				Op::SYNCOBJ_TRANSFER, *(drm_syncobj_transfer *)arg);
+				Op::SYNCOBJ_TRANSFER, a);
+		}
 
 		case command_number(DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD):
 			return _syncobj_handle_to_fd(*(drm_syncobj_handle *)arg);
 
 		case command_number(DRM_IOCTL_SYNCOBJ_FD_TO_HANDLE):
-			return _syncobj_fd_to_handle(*(drm_syncobj_handle *)arg);
+		{
+			drm_syncobj_handle &a = *(drm_syncobj_handle *)arg;
+			_forget_signalled(&a.handle, 1);
+			int const ret = _syncobj_fd_to_handle(a);
+			if (!ret) _forget_signalled(&a.handle, 1);
+			return ret;
+		}
 
 		case command_number(DRM_IOCTL_SYNCOBJ_WAIT):
 			return _syncobj_wait(*(drm_syncobj_wait *)arg);
@@ -1475,18 +1558,29 @@ struct Panthor_drm::Device
 			return _syncobj_timeline_wait(*(drm_syncobj_timeline_wait *)arg);
 
 		case command_number(DRM_IOCTL_SYNCOBJ_RESET):
-			return _syncobj_array(Op::SYNCOBJ_RESET, *(drm_syncobj_array *)arg);
+		{
+			drm_syncobj_array &a = *(drm_syncobj_array *)arg;
+			_forget_signalled((uint32_t const *)(uintptr_t)a.handles, a.count_handles);
+			return _syncobj_array(Op::SYNCOBJ_RESET, a);
+		}
 
 		case command_number(DRM_IOCTL_SYNCOBJ_SIGNAL):
-			return _syncobj_array(Op::SYNCOBJ_SIGNAL, *(drm_syncobj_array *)arg);
+		{
+			drm_syncobj_array &a = *(drm_syncobj_array *)arg;
+			_forget_signalled((uint32_t const *)(uintptr_t)a.handles, a.count_handles);
+			return _syncobj_array(Op::SYNCOBJ_SIGNAL, a);
+		}
 
 		case command_number(DRM_IOCTL_SYNCOBJ_QUERY):
 			return _syncobj_timeline_array(Op::SYNCOBJ_QUERY,
 			                               *(drm_syncobj_timeline_array *)arg, true);
 
 		case command_number(DRM_IOCTL_SYNCOBJ_TIMELINE_SIGNAL):
-			return _syncobj_timeline_array(Op::SYNCOBJ_TIMELINE_SIGNAL,
-			                               *(drm_syncobj_timeline_array *)arg, false);
+		{
+			drm_syncobj_timeline_array &a = *(drm_syncobj_timeline_array *)arg;
+			_forget_signalled((uint32_t const *)(uintptr_t)a.handles, a.count_handles);
+			return _syncobj_timeline_array(Op::SYNCOBJ_TIMELINE_SIGNAL, a, false);
+		}
 
 		case command_number(DRM_IOCTL_PRIME_FD_TO_HANDLE):
 			return _prime_fd_to_handle(*(drm_prime_handle *)arg);
