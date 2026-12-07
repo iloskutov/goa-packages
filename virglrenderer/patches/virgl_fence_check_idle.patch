@@ -1,0 +1,19 @@
+--- a/src/vrend/vrend_renderer.c	2026-12-07 20:12:20.815900188 +0100
++++ b/src/vrend/vrend_renderer.c	2026-12-07 20:12:30.682436573 +0100
+@@ -11459,6 +11459,16 @@
+       }
+       mtx_unlock(&vrend_state.fence_mutex);
+    } else {
++      /*
++       * Genode: no switch to ctx0 without a fence to check. A switch costs a
++       * make_current of the client and another one back at the next command
++       * of a guest context (with panfrost about 0.6 ms each on a little
++       * core). With fences pending, the switch stays: checked from a guest's
++       * context instead, the frames of Android's contexts never showed.
++       */
++      if (list_is_empty(&vrend_state.fence_list))
++         return;
++
+       vrend_renderer_force_ctx_0();
+ 
+       list_for_each_entry_safe(struct vrend_fence, fence, &vrend_state.fence_list, fences) {
