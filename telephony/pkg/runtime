@@ -28,7 +28,7 @@ runtime | ram: 48M | caps: 1600 | binary: init
   + rom report_rom
   + rom vfs.lib.so
   + rom modem_link
-  + rom call_log
+  + rom call_log_store
   + rom sms_store
   + rom notifications
   + rom contacts_service
@@ -89,6 +89,7 @@ runtime | ram: 48M | caps: 1600 | binary: init
       + any-service | + parent
 
   + start call_log | caps: 200 | ram: 4M
+    + binary call_log_store
     + config | + vfs | + ram
     + route
       + service ROM    | label: modem_state  | + child report_rom

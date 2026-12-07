@@ -22,6 +22,11 @@ reports numbers only: who shows a number looks its name up at
                  ROM "contacts_request".
 :modem_stub:     a modem without a modem, for the UI on Linux.
 
+'call_log' runs the binary 'call_log_store', 'contacts' the binary
+'contacts_service': a pkg's named ROM ('call_log', 'contacts' of the
+channels) is routed by its last label element before the pkg's own ROMs,
+so it would take the place of a binary of the same name.
+
 'call_log' and 'sms_store' keep their data in a file of their VFS
 ('calls', 'messages'), written as a new file and renamed. With a RAM file
 system in the VFS the data lives until the next start.

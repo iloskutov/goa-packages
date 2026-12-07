@@ -1,5 +1,5 @@
 modem_link
-call_log
+call_log_store
 sms_store
 notifications
 contacts_service
