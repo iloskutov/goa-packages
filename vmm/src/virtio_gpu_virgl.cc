@@ -148,12 +148,10 @@ struct Virtio_gpu_virgl_device::Renderer
 	 * The frames go straight into the GUI buffer: the GPU blits the scanout
 	 * into the hidden half of a FLIPPED window of Mesa (the buffer imported
 	 * by the GPU driver), 'eglSwapBuffers' waits for it and flips
-	 * ('_flip'), in a GL context of its own. Without the window, the
-	 * frames are read back.
+	 * ('_flip'), in the GL context that drew the frame. Without the
+	 * window, the frames are read back.
 	 */
-	EGLContext           flip_ctx     { EGL_NO_CONTEXT };
 	EGLSurface           flip_surface { EGL_NO_SURFACE };
-	GLuint               flip_fbo     { 0 };
 	Dataspace_capability flip_ds      { };
 
 	static void _flip(Genode_egl_window_flipped *win, int half)
@@ -229,26 +227,36 @@ struct Virtio_gpu_virgl_device::Renderer
 			return false;
 
 		/*
-		 * Each GL context has a GPU queue of its own: the blit waits for
-		 * the frame of the context that drew it
+		 * The blit goes in the GL context that drew the frame: each context
+		 * has a GPU queue of its own, in that one the blit follows the frame
+		 * without a fence. The window is bound to the context for the blit
+		 * and stays bound, the context is still the current one of
+		 * virglrenderer (it does not draw into the window, only into its
+		 * framebuffer objects).
 		 */
 		EGLContext render = _gl_of(scanout.ctx);
 		if (render == EGL_NO_CONTEXT)
 			render = _gl_of(last_submit_ctx);
 		if (render == EGL_NO_CONTEXT)
 			render = current_gl;
-		_make_gl_current(render);
-		GLsync const drawn = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-		glFlush();
 
-		bool ok = eglMakeCurrent(dpy, flip_surface, flip_surface, flip_ctx);
+		bool ok = (eglGetCurrentContext() == render
+		        && eglGetCurrentSurface(EGL_DRAW) == flip_surface)
+		       || eglMakeCurrent(dpy, flip_surface, flip_surface, render);
+
 		if (ok) {
-			if (drawn)
-				glWaitSync(drawn, 0, GL_TIMEOUT_IGNORED);
+			/* the state of virglrenderer's context that the blit changes */
+			GLint read_fb = 0, draw_fb = 0;
+			glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fb);
+			glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_fb);
+			GLboolean const scissor = glIsEnabled(GL_SCISSOR_TEST);
+			GLboolean const discard = glIsEnabled(GL_RASTERIZER_DISCARD);
+			if (scissor) glDisable(GL_SCISSOR_TEST);
+			if (discard) glDisable(GL_RASTERIZER_DISCARD);
 
-			if (!flip_fbo)
-				glGenFramebuffers(1, &flip_fbo);
-			glBindFramebuffer(GL_READ_FRAMEBUFFER, flip_fbo);
+			GLuint fbo = 0;
+			glGenFramebuffers(1, &fbo);
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
 			glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
 			                       GL_TEXTURE_2D, info.tex_id, 0);
 			ok = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
@@ -262,18 +270,21 @@ struct Virtio_gpu_virgl_device::Renderer
 				glBlitFramebuffer(0, 0, w, h, 0, h, w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 				ok = glGetError() == GL_NO_ERROR;
 			}
-			glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-			                       GL_TEXTURE_2D, 0, 0);
-			glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+			glDeleteFramebuffers(1, &fbo);
+
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read_fb);
+			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw_fb);
+			if (scissor) glEnable(GL_SCISSOR_TEST);
+			if (discard) glEnable(GL_RASTERIZER_DISCARD);
 
 			/* waits for the GPU, flips ('_flip') */
 			if (ok)
 				ok = eglSwapBuffers(dpy, flip_surface);
 		}
-		if (drawn)
-			glDeleteSync(drawn);
 
-		_make_gl_current(current_gl);
+		/* virglrenderer's current context, if the frame came from another */
+		if (render != current_gl || !ok)
+			_make_gl_current(current_gl);
 
 		if (!ok) {
 			static bool warned = false;
@@ -339,10 +350,7 @@ struct Virtio_gpu_virgl_device::Renderer
 		log("virgl: renderer on EGL of ", eglQueryString(dpy, EGL_VENDOR));
 
 		/* the FLIPPED window over the GUI buffer, see '_flush_flip' */
-		flip_ctx = eglCreateContext(dpy, config, main_ctx, ctx_attribs);
-		if (flip_ctx == EGL_NO_CONTEXT)
-			warning("virgl: no context for the flipped window, the frames are read back");
-		else {
+		{
 			Byte_range_ptr const fb = dev.framebuffer();
 			flip_ds = dev.fb_cap();
 
