@@ -19,7 +19,8 @@ TAR_OPT(libdrm) := --strip-components=1 --files-from $(REP_DIR)/files/libdrm_fil
 
 HASH_INPUT += $(shell find $(REP_DIR)/files $(REP_DIR)/patches -type f)
 
-MESA_PATCHES   := egl_genode genode_drm genode_libc panfrost_g710 panfrost_wb_mmap
+MESA_PATCHES   := egl_genode genode_drm genode_libc panfrost_g710 panfrost_wb_mmap \
+                  panfrost_fence_transfer
 LIBDRM_PATCHES := libdrm_util_match libdrm_xf86drm libdrm_xf86drmMode
 
 PATCHES := $(foreach P,$(MESA_PATCHES) $(LIBDRM_PATCHES),patches/$P.patch)

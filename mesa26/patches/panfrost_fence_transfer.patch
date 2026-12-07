@@ -1,0 +1,45 @@
+--- a/src/gallium/drivers/panfrost/pan_fence.c	2026-12-07 16:00:48.927649415 +0100
++++ b/src/gallium/drivers/panfrost/pan_fence.c	2026-12-07 16:00:48.935785981 +0100
+@@ -109,23 +109,31 @@
+ panfrost_fence_create(struct panfrost_context *ctx)
+ {
+    struct panfrost_device *dev = pan_device(ctx->base.screen);
+-   int fd = -1, ret;
+ 
+-   /* Snapshot the last rendering out fence. We'd rather have another
+-    * syncobj instead of a sync file, but this is all we get.
+-    * (HandleToFD/FDToHandle just gives you another syncobj ID for the
+-    * same syncobj).
++   /* Snapshot the last rendering out fence into another syncobj: its fence
++    * transferred (point 0 to point 0), two requests to the kernel instead
++    * of the four of an export as sync file, an import and a close. Genode:
++    * each request is a round trip to the GPU driver.
+     */
+-   ret = drmSyncobjExportSyncFile(panfrost_device_fd(dev), ctx->syncobj, &fd);
+-   if (ret || fd == -1) {
+-      mesa_loge("export failed\n");
++   struct pipe_fence_handle *f = calloc(1, sizeof(*f));
++   if (!f)
++      return NULL;
++
++   if (drmSyncobjCreate(panfrost_device_fd(dev), 0, &f->syncobj)) {
++      mesa_loge("create syncobj failed\n");
++      free(f);
+       return NULL;
+    }
+ 
+-   struct pipe_fence_handle *f =
+-      panfrost_fence_from_fd(ctx, fd, PIPE_FD_TYPE_NATIVE_SYNC);
++   if (drmSyncobjTransfer(panfrost_device_fd(dev), f->syncobj, 0,
++                          ctx->syncobj, 0, 0)) {
++      mesa_loge("transfer of the out fence failed\n");
++      drmSyncobjDestroy(panfrost_device_fd(dev), f->syncobj);
++      free(f);
++      return NULL;
++   }
+ 
+-   close(fd);
++   pipe_reference_init(&f->reference, 1);
+ 
+    return f;
+ }
