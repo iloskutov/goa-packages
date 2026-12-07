@@ -1,4 +1,4 @@
-runtime | ram: 1152M | caps: 5000 | binary: init
+runtime | ram: 480M | caps: 5000 | binary: init
 + requires
   + android_chardev
   + fs | name: proprietary
@@ -157,7 +157,10 @@ runtime | ram: 1152M | caps: 5000 | binary: init
       + service File_system | + child files
       + any-service | + parent
 
-  + start modem_orchestrator | caps: 3700 | ram: 1100M
+  + start modem_orchestrator | caps: 3700 | ram: 416M
+    . the daemons' quotas: what each used at its peak on the phone, with
+    . margin (cbd 101M while it loads the modem's firmware, then 12M; rild
+    . 65M; rfsd 13M; shared_modem_platform 22M)
     + provides | + service Android_binder
     + config
       . Android's init: 'class_start core' (on boot), then 'class_start main'
@@ -177,7 +180,7 @@ runtime | ram: 1152M | caps: 5000 | binary: init
       . rild's radio interfaces for rild_modem
       + service Android_binder
         + default-policy | + child ril-daemon
-      + template | service: cpboot-daemon | caps: 600 | ram: 400M
+      + template | service: cpboot-daemon | caps: 600 | ram: 160M
         + loader | log_level: warn
           + env | value: ANDROID_ROOT=/system
           + property_service
@@ -211,7 +214,7 @@ runtime | ram: 1152M | caps: 5000 | binary: init
                   + dir modem_userdata
                     + dir replay | + fs | label: replay -> /
           + libc | stdout: /dev/log | stderr: /dev/log | rng: /dev/random | cwd: /
-      + template | service: ril-daemon | caps: 1000 | ram: 200M
+      + template | service: ril-daemon | caps: 1000 | ram: 128M
         + provides | + service Android_binder
         + loader | object_map: yes | log_level: warn
           + env | value: ANDROID_ROOT=/system
@@ -232,7 +235,7 @@ runtime | ram: 1152M | caps: 5000 | binary: init
                   + dir rild  | + inline .keep | : keep
                   + dir radio | + inline .keep | : keep
           + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc | rng: /dev/random | cwd: /
-      + template | service: RFS-daemon | caps: 600 | ram: 200M
+      + template | service: RFS-daemon | caps: 600 | ram: 48M
         + loader | log_level: warn
           + env | value: ANDROID_ROOT=/system
           + property_service
@@ -253,7 +256,7 @@ runtime | ram: 1152M | caps: 5000 | binary: init
             + import
               + dir data | + dir vendor | + dir log | + dir rfsd | + inline .keep | : keep
           + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc | rng: /dev/random | cwd: /
-      + template | service: init.shared_modem_platform | caps: 600 | ram: 200M
+      + template | service: init.shared_modem_platform | caps: 600 | ram: 64M
         . the stock build of shared_modem_platform uses Shadow Call Stack
         + loader | shadow_call_stack: yes | log_level: warn
           + env | value: ANDROID_ROOT=/system
