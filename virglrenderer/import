@@ -16,11 +16,13 @@ TAR_OPT(epoxy) := --strip-components=1
 HASH_INPUT += $(shell find $(REP_DIR)/files $(REP_DIR)/patches -type f)
 
 PATCHES := patches/epoxy_genode.patch patches/virgl_genode.patch \
-           patches/virgl_readback_bgra.patch patches/virgl_no_implicit_msaa.patch
+           patches/virgl_readback_bgra.patch patches/virgl_no_implicit_msaa.patch \
+           patches/virgl_fence_check_any_ctx.patch
 PATCH_OPT(patches/epoxy_genode.patch) := -p1 -d src/lib/epoxy
 PATCH_OPT(patches/virgl_genode.patch) := -p1 -d src/lib/virgl
 PATCH_OPT(patches/virgl_readback_bgra.patch) := -p1 -d src/lib/virgl
 PATCH_OPT(patches/virgl_no_implicit_msaa.patch) := -p1 -d src/lib/virgl
+PATCH_OPT(patches/virgl_fence_check_any_ctx.patch) := -p1 -d src/lib/virgl
 
 #
 # The generated sources and the build files join the sources

@@ -1,0 +1,20 @@
+--- a/src/vrend/vrend_renderer.c	2026-12-07 10:08:57.983929319 +0100
++++ b/src/vrend/vrend_renderer.c	2026-12-07 10:08:57.999643611 +0100
+@@ -11459,7 +11459,16 @@
+       }
+       mtx_unlock(&vrend_state.fence_mutex);
+    } else {
+-      vrend_renderer_force_ctx_0();
++      /*
++       * Genode: the sync objects belong to the share group of all contexts,
++       * any of them can wait. A switch to ctx0 costs a make_current of the
++       * client and another one back at the next command of a guest context
++       * (with panfrost about 0.6 ms each on a little core), at every poll.
++       */
++      if (list_is_empty(&vrend_state.fence_list))
++         return;
++      if (!vrend_state.current_hw_ctx)
++         vrend_renderer_force_ctx_0();
+ 
+       list_for_each_entry_safe(struct vrend_fence, fence, &vrend_state.fence_list, fences) {
+          if (do_wait(fence, /* can_block */ false)) {
