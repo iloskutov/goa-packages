@@ -14,6 +14,7 @@
  * under the terms of the GNU Affero General Public License version 3.
  */
 
+#include <base/trace/events.h>
 #include <libc/component.h>
 
 #include <timer_session/connection.h>
@@ -55,6 +56,52 @@ namespace {
 	};
 
 	enum { FLAG_FENCE = 1, CAPSET_VIRGL = 1, CAPSET_VIRGL2 = 2 };
+
+	/* name of a command's duration in the trace ('Trace_duration') */
+	char const *cmd_name(uint32_t type)
+	{
+		switch (type) {
+		case GET_DISPLAY_INFO:        return "virgl GET_DISPLAY_INFO";
+		case RESOURCE_CREATE_2D:      return "virgl RESOURCE_CREATE_2D";
+		case RESOURCE_UNREF:          return "virgl RESOURCE_UNREF";
+		case SET_SCANOUT:             return "virgl SET_SCANOUT";
+		case RESOURCE_FLUSH:          return "virgl RESOURCE_FLUSH";
+		case TRANSFER_TO_HOST_2D:     return "virgl TRANSFER_TO_HOST_2D";
+		case RESOURCE_ATTACH_BACKING: return "virgl RESOURCE_ATTACH_BACKING";
+		case RESOURCE_DETACH_BACKING: return "virgl RESOURCE_DETACH_BACKING";
+		case GET_CAPSET_INFO:         return "virgl GET_CAPSET_INFO";
+		case GET_CAPSET:              return "virgl GET_CAPSET";
+		case CTX_CREATE:              return "virgl CTX_CREATE";
+		case CTX_DESTROY:             return "virgl CTX_DESTROY";
+		case CTX_ATTACH_RESOURCE:     return "virgl CTX_ATTACH_RESOURCE";
+		case CTX_DETACH_RESOURCE:     return "virgl CTX_DETACH_RESOURCE";
+		case RESOURCE_CREATE_3D:      return "virgl RESOURCE_CREATE_3D";
+		case TRANSFER_TO_HOST_3D:     return "virgl TRANSFER_TO_HOST_3D";
+		case TRANSFER_FROM_HOST_3D:   return "virgl TRANSFER_FROM_HOST_3D";
+		case SUBMIT_3D:               return "virgl SUBMIT_3D";
+		default:                      return "virgl <unknown>";
+		}
+	}
+
+	/*
+	 * A duration in the trace (fxt_trace: checkpoints of type START and
+	 * END), 'data' at the start, e.g. the guest context
+	 */
+	struct Trace_duration
+	{
+		char const *name;
+
+		Trace_duration(char const *name, unsigned long data) : name(name) {
+			Genode::Trace::Checkpoint(name, data, nullptr,
+			                          Genode::Trace::Checkpoint::START); }
+
+		~Trace_duration() {
+			Genode::Trace::Checkpoint(name, 0, nullptr,
+			                          Genode::Trace::Checkpoint::END); }
+
+		Trace_duration(Trace_duration const &) = delete;
+		Trace_duration &operator = (Trace_duration const &) = delete;
+	};
 
 	struct Hdr  { uint32_t type, flags; uint64_t fence_id; uint32_t ctx_id;
 	              uint8_t ring_idx, pad[3]; };
@@ -241,8 +288,11 @@ struct Virtio_gpu_virgl_device::Renderer
 			render = current_gl;
 
 		bool ok = (eglGetCurrentContext() == render
-		        && eglGetCurrentSurface(EGL_DRAW) == flip_surface)
-		       || eglMakeCurrent(dpy, flip_surface, flip_surface, render);
+		        && eglGetCurrentSurface(EGL_DRAW) == flip_surface);
+		if (!ok) {
+			Trace_duration const trace { "virgl flip make_current", 0 };
+			ok = eglMakeCurrent(dpy, flip_surface, flip_surface, render);
+		}
 
 		if (ok) {
 			/* the state of virglrenderer's context that the blit changes */
@@ -253,6 +303,8 @@ struct Virtio_gpu_virgl_device::Renderer
 			GLboolean const discard = glIsEnabled(GL_RASTERIZER_DISCARD);
 			if (scissor) glDisable(GL_SCISSOR_TEST);
 			if (discard) glDisable(GL_RASTERIZER_DISCARD);
+
+			Trace_duration blit_trace { "virgl flip blit", 0 };
 
 			GLuint fbo = 0;
 			glGenFramebuffers(1, &fbo);
@@ -278,13 +330,17 @@ struct Virtio_gpu_virgl_device::Renderer
 			if (discard) glEnable(GL_RASTERIZER_DISCARD);
 
 			/* waits for the GPU, flips ('_flip') */
-			if (ok)
+			if (ok) {
+				Trace_duration const trace { "virgl flip swap", 0 };
 				ok = eglSwapBuffers(dpy, flip_surface);
+			}
 		}
 
 		/* virglrenderer's current context, if the frame came from another */
-		if (render != current_gl || !ok)
+		if (render != current_gl || !ok) {
+			Trace_duration const trace { "virgl flip make_current back", 0 };
 			_make_gl_current(current_gl);
+		}
 
 		if (!ok) {
 			static bool warned = false;
@@ -589,8 +645,13 @@ struct Virtio_gpu_virgl_device::Renderer
 		skipped = { };
 
 		/* a whole frame into the hidden half (both halves hold full frames) */
-		if (flip_surface != EGL_NO_SURFACE && _flush_flip(c->resource_id))
-			return 0;
+		if (flip_surface != EGL_NO_SURFACE) {
+			Trace_duration const trace { "virgl flush_flip", c->resource_id };
+			if (_flush_flip(c->resource_id))
+				return 0;
+		}
+
+		Trace_duration const trace { "virgl read back", c->resource_id };
 
 		uint32_t const x = rect.x1(), y = rect.y1(), w = rect.w(), h = rect.h();
 
@@ -692,6 +753,7 @@ struct Virtio_gpu_virgl_device::Renderer
 		if (r.queue == CURSOR) { r.written = 0; return true; }
 
 		uint32_t err = ERR_UNSPEC;
+		Trace_duration const trace { cmd_name(hdr->type), hdr->ctx_id };
 		switch (hdr->type) {
 		case GET_DISPLAY_INFO:        err = _display_info(r);       if (!err) return true; break;
 		case GET_CAPSET_INFO:         err = _capset_info(r);        if (!err) return true; break;
@@ -729,6 +791,7 @@ struct Virtio_gpu_virgl_device::Renderer
 		/* a fenced command is answered once its fence signalled */
 		if (hdr->flags & FLAG_FENCE) {
 			r.fence = hdr->fence_id;
+			Trace_duration const trace { "virgl create_fence", hdr->ctx_id };
 			virgl_renderer_create_fence((int)(uint32_t)hdr->fence_id, hdr->type);
 			_respond_type(r, OK_NODATA, hdr);
 			return false;
@@ -741,7 +804,10 @@ struct Virtio_gpu_virgl_device::Renderer
 	/* answer the fenced requests whose fence signalled */
 	void retire_fences()
 	{
-		virgl_renderer_poll();
+		{
+			Trace_duration const trace { "virgl poll", 0 };
+			virgl_renderer_poll();
+		}
 		for (;;) {
 			Request *head = nullptr;
 			fenced.head([&] (Request &f) { head = &f; });
