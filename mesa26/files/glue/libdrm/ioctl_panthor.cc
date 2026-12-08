@@ -194,6 +194,7 @@
 #include <base/heap.h>
 #include <base/log.h>
 #include <base/registry.h>
+#include <base/trace/events.h>
 #include <gpu_session/connection.h>
 #include <gpu/panthor_session.h>
 #include <util/reconstructible.h>
@@ -1612,6 +1613,16 @@ struct Panthor_drm::Device
 			stats.tick();
 		}
 
+		/*
+		 * A duration per request in the trace (fxt_trace: checkpoints of
+		 * type START and END), named after the request, the end's 'data'
+		 * is the result: count, time and order of the requests next to the
+		 * RPCs and threads they cause
+		 */
+		char const * const name = command_name(request);
+
+		Genode::Trace::Checkpoint(name, fd, nullptr, Genode::Trace::Checkpoint::START);
+
 		int ret = -1;
 
 		if (IOCGROUP(request) == DMA_BUF_BASE && _dma_buf_fd(fd)) {
@@ -1632,6 +1643,8 @@ struct Panthor_drm::Device
 			      ") is not available with the panthor Gpu session");
 		else if (ret && verbose)
 			log("libdrm26: ", command_name(request), " failed, errno ", errno);
+
+		Genode::Trace::Checkpoint(name, (unsigned long)(long)ret, nullptr, Genode::Trace::Checkpoint::END);
 
 		return ret;
 	}
