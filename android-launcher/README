@@ -43,6 +43,9 @@ projects provide that, and the front end on top:
   driver does, as client of rild's radio interfaces.
 :modem_console: The smallest front end: accepts calls, logs SMS.
 :test-android_unwind: Test of the unwinder of 'android_loader'.
+:gnss_nmea: Starts the job of periodic fixes of the phone's GNSS daemon
+  gpsd and reports its NMEA as the state of the location.
+:gnss_stack: The pkg of the GNSS daemons lhd and gpsd for MüesliOS.
 
 ! modem_console
 !   | config report, state ROM

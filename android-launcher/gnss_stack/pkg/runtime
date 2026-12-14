@@ -1,0 +1,180 @@
+runtime | ram: 460M | caps: 2000 | binary: init
++ requires
+  + android_chardev | name: gnss
+  + android_binder
+  + fs | name: gnss_fs | writeable: yes
+  + fs | name: proprietary
+  + report | name: gnss_state
+  + report | name: state
+  + rtc
+  + rm
+  + timer
++ content
+  + rom ld.lib.so
+  + rom init
+  + rom sandbox.lib.so
+  + rom vfs.lib.so
+  + rom vfs_jitterentropy.lib.so
+  + rom fs_rom
+  + rom libc.lib.so
+  + rom libm.lib.so
+  + rom posix.lib.so
+  + rom stdcxx.lib.so
+  + rom android_prop
+  + rom android_prop.lib.so
+  + rom android_binder.lib.so
+  + rom android_loader
+  + rom android_fifo
+  + rom modem_orchestrator
+  + rom gnss_nmea
++ config
+  + parent-provides
+    + service ROM
+    + service PD
+    + service RM
+    + service CPU
+    + service LOG
+    + service Timer
+    + service Rtc
+    + service Report
+    + service File_system
+    + service Android_chardev
+    + service Android_binder
+
+  + default-route
+    + any-service
+      + parent
+
+  . the state report with the children's RAM and caps, for
+  . 'lf components' (/report/<name>/state)
+  + report | child_ram: yes | child_caps: yes | delay_ms: 2000
+
+  + default | caps: 100 | ram: 1M
+
+  . The phone's own GNSS daemons under modem_orchestrator, as in the
+  . scenario gnss_pixel of the Genode repository 'pixel', with the files of
+  . MüesliOS: the daemons, their configuration and the orchestrator's rules
+  . from the proprietary bundle ('proprietary', lf proprietary import),
+  . the daemons' state directory ('gnss_fs' of the option gnss: their files
+  . in /data/gnss of the storage in use, 'null' files for the messages to
+  . chd and the GNSS HAL, which are not there), the receiver's device nodes
+  . ('gnss', bcm47765_gnss of the option gnss, with the node as last
+  . element of the session label after 'gnss'). The named pipes between
+  . the daemons and gnss_nmea are rings in shared memory of android_fifo
+  . (loader config '+ fifo | ... | label:'), also those whose other end is
+  . not there (chd, the GNSS HAL): they stay empty. gnss_nmea starts gpsd's
+  . job of periodic fixes and reports the channel 'gnss_state'.
+
+  + start rules | caps: 100 | ram: 2M
+    . the orchestrator's rules, made by the bundle from init.gps.rc
+    + binary fs_rom
+    + provides | + service ROM
+    + route
+      + service File_system | + parent | label: proprietary -> /proprietary/gnss
+      + any-service | + parent
+
+  + start android_prop | caps: 200 | ram: 8M
+    + provides | + service Android_property
+    + config | permissive: no
+      + policy | label: modem_orchestrator -> properties | watch: yes
+        + allow | prefix:
+      + vfs | + dir data | + ram
+      + libc | stdout: /dev/log | stderr: /dev/log
+    + route
+      + any-service | + parent
+
+  . the fifos between lhd, gpsd and gnss_nmea, rings in memory shared by
+  . their ends
+  + start android_fifo | ram: 2M
+    + provides | + service Android_fifo
+    + route | + any-service | + parent
+
+  + start modem_orchestrator | caps: 1200 | ram: 420M
+    + config
+      + class_start main
+      + parent-provides
+        + service ROM
+        + service PD
+        + service CPU
+        + service LOG
+        + service RM
+        + service Timer
+        + service Rtc
+        + service Android_property
+        + service Android_chardev
+        + service File_system
+        + service Android_binder
+        + service Android_fifo
+      . lhd uploads the receiver's patch and carries its messages; the
+      . config of the phone, gpsd's from the bundle (gnss/gps.xml) in front
+      . of the phone's: the control pipe, NMEA into gnss_nmea's fifo, the
+      . job 'Periodic'
+      + template | service: lhd | caps: 400 | ram: 128M
+        + loader | log_level: warn
+          + env | value: ANDROID_ROOT=/system
+          + chardev | prefix: /dev/ttyBCM
+          + chardev | prefix: /dev/bbd_
+          + chardev | prefix: /sys/devices/platform/10940000.spi/spi_master/spi5/spi5.0/
+          + fifo | path: /data/vendor/gps/.pipe.gpsd_to_lhd.to_server | label: to_server
+          + fifo | path: /data/vendor/gps/.pipe.gpsd_to_lhd.to_client | label: to_client
+          + fifo | path: /data/vendor/gps/.pipe.chd_to_lhd.to_server  | label: chd_to_lhd
+          + vfs
+            + fs | label: android -> /
+            + dir data
+              + dir vendor
+                + dir gps
+                  + fs | label: gps -> /lhd_to_chd
+                  + fs | label: gps -> /data/gnss
+            + dir sdcard | + ram
+            + dir sys    | + dir power | + ram
+            + dir dev
+              + log
+              + jitterentropy random
+              + rtc
+          + libc | stdout: /dev/log | stderr: /dev/log | rng: /dev/random | rtc: /dev/rtc | cwd: /
+      + template | service: gpsd | caps: 400 | ram: 256M
+        + loader
+          + env | value: ANDROID_ROOT=/system
+          + fifo | path: /data/vendor/gps/glgpsctrl | label: glgpsctrl
+          + fifo | path: /data/vendor/gps/nmea_out  | label: nmea_out
+          + fifo | path: /data/vendor/gps/.pipe.gpsd_to_lhd.to_server | label: to_server
+          + fifo | path: /data/vendor/gps/.pipe.gpsd_to_lhd.to_client | label: to_client
+          + fifo | path: /data/vendor/gps/.gps.interface.pipe.to_gpsd | label: hal_to_gpsd
+          + fifo | path: /data/vendor/gps/.flp.interface.pipe.to_gpsd | label: flp_to_gpsd
+          + vfs
+            + dir vendor | + dir etc | + dir gnss | + fs | label: gnss_config -> /
+            + fs | label: android -> /
+            + dir data
+              + dir vendor
+                + dir gps
+                  + fs | label: gps -> /jni
+                  + fs | label: gps -> /data/gnss
+            + dir sdcard | + ram
+            + dir sys    | + dir power | + ram
+            + dir dev
+              + log
+              + jitterentropy random
+              + rtc
+          + libc | stdout: /dev/log | stderr: /dev/log | rng: /dev/random | rtc: /dev/rtc | cwd: /
+      + vfs | + dir dev | + log
+      + libc | stdout: /dev/log | stderr: /dev/log
+    + route
+      + service ROM | label: rules | + child rules
+      + service Android_property | + child android_prop
+      + service Android_chardev | + parent | identity: gnss
+      + service Android_binder  | + parent
+      + service Android_fifo    | + child android_fifo
+      + service File_system | label_suffix: android -> /     | + parent | label: proprietary -> /proprietary
+      + service File_system | label_suffix: gnss_config -> / | + parent | label: proprietary -> /proprietary/gnss
+      + service File_system | label_prefix: lhd -> gps ->  | + parent | identity: gnss_fs
+      + service File_system | label_prefix: gpsd -> gps -> | + parent | identity: gnss_fs
+      + any-service | + parent
+
+  + start gnss_nmea | caps: 150 | ram: 4M
+    + config | brm_file: /vendor/etc/gnss/gps.xml | save_interval_s: 1800
+      + libc
+    + route
+      + service Android_fifo | + child android_fifo
+      + service Report       | + parent | label: gnss_state
+      + any-service         | + parent
+-
