@@ -41,7 +41,10 @@ waiting for it, e.g. gpsd's sensor service:
 
 A 'fifo' node marks a path as a named pipe, as mkfifo would on Android, for
 programs that check it with stat, e.g. gpsd's control pipe. The file itself is
-a fifo of a VFS server ('vfs_pipe'), shared through a file system:
+a fifo of a VFS server ('vfs_pipe'), shared through a file system. A
+non-blocking read of a fifo returns the bytes in it as on Linux: the rest of a
+message, too, which a read of a file over a file-system session would only
+return after the server confirmed again that data is there:
 
 ! + fifo | path: /data/vendor/gps/glgpsctrl
 

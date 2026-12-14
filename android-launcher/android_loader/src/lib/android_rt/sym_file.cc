@@ -161,8 +161,19 @@ extern "C" {
 	/* a short read of a regular file continues like Linux (full_read.h) */
 	bool regular_file(int fd)
 	{
+		if (fd >= 0 && fd < MAX_FIFO_FDS && fifo_fd[fd]) return false;
 		struct stat st { };
 		return fstat(fd, &st) == 0 && S_ISREG(st.st_mode);
+	}
+
+	/* read bytes that are known to be there from a non-blocking descriptor */
+	ssize_t read_present(int fd, void *b, size_t n)
+	{
+		int const flags = fcntl(fd, F_GETFL);
+		fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
+		ssize_t const r = read(fd, b, n);
+		fcntl(fd, F_SETFL, flags);
+		return r;
 	}
 
 	ssize_t art_read(int fd, void *b, size_t n)
@@ -174,12 +185,20 @@ extern "C" {
 		 * A non-blocking read of a VFS file is ready only after the file
 		 * system confirmed it, which a read of part of the data revokes:
 		 * the rest of a message in a pipe would read as EAGAIN, where Linux
-		 * returns it. The confirmation takes a round trip if data is there.
+		 * returns it. The size of a fifo of the VFS server is the number of
+		 * bytes in it, which a stat tells at once. For other files, the
+		 * confirmation takes a round trip if data is there.
 		 */
 		if (first < 0 && errno == EAGAIN) {
-			pollfd p { fd, POLLIN, 0 };
-			if (::poll(&p, 1, EAGAIN_CONFIRM_MS) > 0)
-				first = read(fd, b, n);
+			if (fd < MAX_FIFO_FDS && fifo_fd[fd]) {
+				struct stat st { };
+				if (fstat(fd, &st) == 0 && st.st_size > 0)
+					first = read_present(fd, b, n);
+			} else {
+				pollfd p { fd, POLLIN, 0 };
+				if (::poll(&p, 1, EAGAIN_CONFIRM_MS) > 0)
+					first = read(fd, b, n);
+			}
 		}
 		if (first <= 0 || size_t(first) == n || !regular_file(fd))
 			return check(first);
