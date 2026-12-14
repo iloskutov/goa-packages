@@ -60,6 +60,18 @@ namespace {
 	Genode::Mutex blocks_mutex;
 	uint8_t      *blocks[MAX_THREADS];
 	unsigned      block_count;
+
+	/*
+	 * Blocks of ended threads, for the next ones: the memory of the
+	 * program cannot be freed, and a daemon may start threads all the time
+	 */
+	struct Free_block { uint8_t *tp; size_t size; uint8_t *scs; };
+
+	Free_block free_blocks[MAX_THREADS];
+	unsigned   free_count;
+
+	/* size of a live block, by its index in 'blocks' */
+	size_t     block_size[MAX_THREADS];
 }
 
 
@@ -107,7 +119,28 @@ uint8_t *Android_rt::create_thread_block()
 	Dl_guard dl_guard { };
 
 	Linker &l = *program_linker;
-	uint8_t *block = program_memory->alloc(BELOW_TP + l.tls_area_size(), 64);
+	size_t const size = BELOW_TP + l.tls_area_size();
+
+	/* a block of an ended thread of at least this size, cleared */
+	uint8_t *block = nullptr;
+	size_t   block_bytes = size;
+	uint8_t *reused_scs = nullptr;
+	{
+		Genode::Mutex::Guard guard(blocks_mutex);
+		for (unsigned i = 0; i < free_count; i++) {
+			if (free_blocks[i].size < size) continue;
+			block       = free_blocks[i].tp - BELOW_TP;
+			block_bytes = free_blocks[i].size;
+			reused_scs  = free_blocks[i].scs;
+			free_blocks[i] = free_blocks[--free_count];
+			break;
+		}
+	}
+	if (block)
+		memset(block, 0, block_bytes);
+	else
+		block = program_memory->alloc(size, 64);
+
 	if (!block) { Genode::error("android_rt: no memory for a thread block"); ::_exit(1); }
 	uint8_t *tp = block + BELOW_TP;
 
@@ -120,8 +153,8 @@ uint8_t *Android_rt::create_thread_block()
 	((uint64_t *)tp)[SLOT_STACK_GUARD] = canary;
 
 	/* the shadow call stack of the thread, base and top below tp */
-	uint8_t *scs = nullptr;
-	if (scs_enabled) {
+	uint8_t *scs = reused_scs;
+	if (scs_enabled && !scs) {
 		scs = program_memory->alloc(SCS_SIZE, 16);
 		if (!scs) { Genode::error("android_rt: no memory for a shadow call stack"); ::_exit(1); }
 	}
@@ -129,9 +162,31 @@ uint8_t *Android_rt::create_thread_block()
 	*(uint8_t **)(tp + SCS_TOP_OFFSET)  = scs;
 
 	Genode::Mutex::Guard guard(blocks_mutex);
-	if (block_count < MAX_THREADS) blocks[block_count++] = tp;
+	if (block_count < MAX_THREADS) {
+		block_size[block_count] = block_bytes;
+		blocks[block_count++]   = tp;
+	}
 	else Genode::warning("android_rt: thread-block registry full (dlopen TLS may miss threads)");
 	return tp;
+}
+
+
+void Android_rt::release_thread_block(uint8_t *tp)
+{
+	if (!tp) tp = current_tp();
+
+	Genode::Mutex::Guard guard(blocks_mutex);
+	for (unsigned i = 0; i < block_count; i++) {
+		if (blocks[i] != tp) continue;
+
+		if (free_count < MAX_THREADS)
+			free_blocks[free_count++] = { tp, block_size[i],
+			                              *(uint8_t **)(tp + SCS_BASE_OFFSET) };
+		block_count--;
+		blocks[i]     = blocks[block_count];
+		block_size[i] = block_size[block_count];
+		return;
+	}
 }
 
 

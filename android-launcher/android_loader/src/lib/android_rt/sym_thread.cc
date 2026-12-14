@@ -142,7 +142,9 @@ namespace {
 		Start const s = *(Start *)p;
 		free(p);
 		set_tp(s.tp);
-		return scs_call(s.fn, s.arg);
+		void * const ret = scs_call(s.fn, s.arg);
+		release_thread_block(s.tp);
+		return ret;
 	}
 }
 
@@ -220,7 +222,11 @@ extern "C" {
 	long art_pthread_self()                   { return (long)pthread_self(); }
 	int  art_pthread_equal(long a, long b)    { return a == b; }
 
-	[[noreturn]] void art_pthread_exit(void *ret) { pthread_exit(ret); }
+	[[noreturn]] void art_pthread_exit(void *ret)
+	{
+		release_thread_block(nullptr);
+		pthread_exit(ret);
+	}
 
 	int art_pthread_setname_np(long, char const *) { return 0; }
 	int art_pthread_getname_np(long, char *buf, size_t len)

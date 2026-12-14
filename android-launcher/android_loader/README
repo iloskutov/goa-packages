@@ -32,6 +32,19 @@ Android_chardev session labeled with the node's name. A profile library
 ('android_profile_cbd.lib.so' for cbd) holds what is specific to one program,
 e.g., the commands cbd runs with system().
 
+An 'undeclared_service' node names a binder service that the system does not
+have: 'AServiceManager_isDeclared' returns false for it, and
+'AServiceManager_waitForService' returns no binder after 100 ms in place of
+waiting for it, e.g. gpsd's sensor service:
+
+! + undeclared_service | name: android.frameworks.sensorservice.ISensorManager/default
+
+A 'fifo' node marks a path as a named pipe, as mkfifo would on Android, for
+programs that check it with stat, e.g. gpsd's control pipe. The file itself is
+a fifo of a VFS server ('vfs_pipe'), shared through a file system:
+
+! + fifo | path: /data/vendor/gps/glgpsctrl
+
 The libc's random device ('rng') is required: the stack-guard canary of the
 Android objects and the 16 bytes of AT_RANDOM, which bionic code treats as
 secret, are read from it at start. Without one, the program does not start.

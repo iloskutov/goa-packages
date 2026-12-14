@@ -268,6 +268,8 @@ struct Loader : Noncopyable
 			config.for_each_sub_node("undeclared_service", [&] (Node const &n) {
 				Android_rt::add_undeclared_service(
 					n.attribute_value("name", String<128>()).string()); });
+			config.for_each_sub_node("fifo", [&] (Node const &n) {
+				Android_rt::add_fifo(n.attribute_value("path", Path()).string()); });
 			config.for_each_sub_node("chardev", [&] (Node const &n) {
 				Android_rt::add_chardev_prefix(
 					n.attribute_value("prefix", Path()).string()); });

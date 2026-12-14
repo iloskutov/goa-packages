@@ -85,6 +85,54 @@ static void to_linux(struct stat const &g, Linux::Stat &l)
 template <typename T> static T check(T r) { if (r < 0) set_errno_from_libc(); return r; }
 
 
+/*
+ * The named pipes of the VFS, which stat reports as regular files
+ */
+namespace {
+
+	enum { MAX_FIFOS = 16, FIFO_PATH_LEN = 128, MAX_FIFO_FDS = 256 };
+
+	char     fifo_paths[MAX_FIFOS][FIFO_PATH_LEN];
+	unsigned fifo_count;
+	bool     fifo_fd[MAX_FIFO_FDS];
+
+	/* compare without repeated slashes: programs join "dir/" and "/name" */
+	bool same_path(char const *a, char const *b)
+	{
+		for (;;) {
+			while (a[0] == '/' && a[1] == '/') a++;
+			while (b[0] == '/' && b[1] == '/') b++;
+			if (*a != *b) return false;
+			if (!*a)      return true;
+			a++; b++;
+		}
+	}
+
+	bool fifo_path(char const *path)
+	{
+		for (unsigned i = 0; path && i < fifo_count; i++)
+			if (same_path(path, fifo_paths[i])) return true;
+		return false;
+	}
+
+	void mark_fifo(Linux::Stat &l)
+	{
+		l.st_mode = (l.st_mode & 07777) | 0010000;   /* S_IFIFO */
+		l.st_size = 0;
+	}
+}
+
+
+void Android_rt::add_fifo(char const *path)
+{
+	if (fifo_count == MAX_FIFOS) {
+		Genode::warning("android_rt: too many <fifo> nodes");
+		return;
+	}
+	Genode::copy_cstring(fifo_paths[fifo_count++], path, FIFO_PATH_LEN);
+}
+
+
 extern "C" {
 
 	int art_open(char const *path, int flags, ...)
@@ -93,7 +141,9 @@ extern "C" {
 		if (flags & Linux::OPEN_CREAT) { va_list ap; va_start(ap, flags); mode = mode_t(va_arg(ap, int)); va_end(ap); }
 		int const dev = dev_open(path, flags);
 		if (dev != -2) return dev;
-		return check(open(path, genode_open_flags(flags), mode));
+		int const fd = check(open(path, genode_open_flags(flags), mode));
+		if (fd >= 0 && fd < MAX_FIFO_FDS) fifo_fd[fd] = fifo_path(path);
+		return fd;
 	}
 
 	int art___open_2(char const *path, int flags) { return art_open(path, flags); }
@@ -101,6 +151,7 @@ extern "C" {
 	int art_close(int fd)
 	{
 		if (is_dev_fd(fd)) return dev_close(fd);
+		if (fd >= 0 && fd < MAX_FIFO_FDS) fifo_fd[fd] = false;
 		dev_forget_fd(fd);   /* out of the epoll sets, like Linux */
 		return check(close(fd));
 	}
@@ -558,6 +609,7 @@ extern "C" {
 		struct stat g;
 		if (check(stat(path, &g)) < 0) return -1;
 		to_linux(g, *l);
+		if (fifo_path(path)) mark_fifo(*l);
 		return 0;
 	}
 
@@ -566,6 +618,7 @@ extern "C" {
 		struct stat g;
 		if (check(lstat(path, &g)) < 0) return -1;
 		to_linux(g, *l);
+		if (fifo_path(path)) mark_fifo(*l);
 		return 0;
 	}
 
@@ -579,6 +632,7 @@ extern "C" {
 		struct stat g;
 		if (check(fstat(fd, &g)) < 0) return -1;
 		to_linux(g, *l);
+		if (fd >= 0 && fd < MAX_FIFO_FDS && fifo_fd[fd]) mark_fifo(*l);
 		return 0;
 	}
 

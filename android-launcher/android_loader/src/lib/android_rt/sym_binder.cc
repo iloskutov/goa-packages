@@ -1194,8 +1194,16 @@ extern "C" {
 
 	AIBinder *AServiceManager_waitForService(char const *instance)
 	{
+		/*
+		 * A daemon may retry at once, e.g. gpsd for the sensor service:
+		 * the delay keeps such a loop from consuming the CPU and the log
+		 */
 		if (undeclared(instance)) {
-			log("android_rt: waitForService('", Cstring(instance), "'): not declared");
+			static bool logged;
+			if (!logged)
+				log("android_rt: waitForService('", Cstring(instance), "'): not declared");
+			logged = true;
+			::usleep(100*1000);
 			return nullptr;
 		}
 		return client().wait_for_service(instance);

@@ -102,6 +102,13 @@ namespace Android_rt {
 	uint8_t *create_thread_block();
 
 	/**
+	 * Give the block of a thread that ends to the next thread
+	 *
+	 * \param tp  the thread's block, nullptr for the calling thread's
+	 */
+	void release_thread_block(uint8_t *tp);
+
+	/**
 	 * Copy the TLS images of objects [first, count) into every thread block
 	 */
 	void init_tls_of_new_objects(unsigned first);
@@ -142,6 +149,12 @@ namespace Android_rt {
 	 * <undeclared_service name="..."/>)
 	 */
 	void add_undeclared_service(char const *instance);
+
+	/**
+	 * Name a named pipe of the VFS: stat reports it as a fifo, which a VFS
+	 * file type cannot express (loader config <fifo path="..."/>)
+	 */
+	void add_fifo(char const *path);
 
 	/**
 	 * Log every binder transaction and callback-ring push as
