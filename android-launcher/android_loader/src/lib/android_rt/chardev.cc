@@ -19,7 +19,7 @@ using namespace Android_rt;
 
 namespace {
 
-	enum { MAX_PREFIXES = 4, PREFIX_LEN = 32,
+	enum { MAX_PREFIXES = 4, PREFIX_LEN = 96,
 	       EINVAL_ = 22, ENOENT_ = 2, EIO_ = 5, EAGAIN_ = 11, EPIPE_ = 32 };
 
 	char     prefixes[MAX_PREFIXES][PREFIX_LEN];

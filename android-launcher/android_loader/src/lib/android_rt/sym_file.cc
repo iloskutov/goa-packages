@@ -516,6 +516,21 @@ extern "C" {
 	int     art_access(char const *p, int m)           { return check(access(p, m)); }
 	int     art_unlink(char const *p)                  { return check(unlink(p)); }
 	int     art_mkdir(char const *p, mode_t m)         { return check(mkdir(p, m)); }
+
+	/*
+	 * A named pipe cannot be created at run time: one the VFS provides
+	 * (a 'fifo' of the pipe plug-in) exists already
+	 */
+	int art_mkfifo(char const *p, mode_t)
+	{
+		if (access(p, F_OK) == 0) { set_errno(17 /* EEXIST */); return -1; }
+		Genode::warning("android_rt: mkfifo '", Genode::Cstring(p), "': not in the VFS");
+		set_errno(38 /* ENOSYS */);
+		return -1;
+	}
+
+	/* the priority of a thread is the component's */
+	int art_nice(int) { return 0; }
 	int     art_rmdir(char const *p)                   { return check(rmdir(p)); }
 	int     art_isatty(int)                            { return 0; }
 
@@ -681,6 +696,8 @@ static Export const exports[] = {
 	{ "access",      (void *)art_access },
 	{ "unlink",      (void *)art_unlink },
 	{ "mkdir",       (void *)art_mkdir },
+	{ "mkfifo",      (void *)art_mkfifo },
+	{ "nice",        (void *)art_nice },
 	{ "rmdir",       (void *)art_rmdir },
 	{ "isatty",      (void *)art_isatty },
 	{ "pread",       (void *)art_pread },

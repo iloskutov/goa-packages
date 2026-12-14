@@ -39,6 +39,8 @@ extern "C" {
 	double art_strtod(char const *s, char **e)
 	{ errno = 0; double r = strtod(s, e); if (errno) set_errno_from_libc(); return r; }
 
+	double art_atof(char const *s) { return strtod(s, nullptr); }
+
 	int art_posix_memalign(void **p, size_t align, size_t size)
 	{
 		int const err = posix_memalign(p, align, size);
@@ -76,6 +78,7 @@ static Export const exports[] = {
 	{ "strtoll",        (void *)art_strtoll },
 	{ "strtoull",       (void *)art_strtoull },
 	{ "strtod",         (void *)art_strtod },
+	{ "atof",           (void *)art_atof },
 	{ "posix_memalign", (void *)art_posix_memalign },
 	{ "memalign",       (void *)art_memalign },
 	{ "aligned_alloc",  (void *)art_memalign },

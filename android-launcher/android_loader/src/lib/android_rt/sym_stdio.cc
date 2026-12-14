@@ -194,6 +194,18 @@ extern "C" {
 		return fgets(s, n, genode_file(f));
 	}
 
+	/* the line is allocated by the libc's malloc, the program's free */
+	ssize_t art_getdelim(char **line, size_t *n, int delim, void *f)
+	{
+		if (std_index(f) >= 0) return -1;
+		return getdelim(line, n, delim, genode_file(f));
+	}
+
+	ssize_t art_getline(char **line, size_t *n, void *f)
+	{
+		return art_getdelim(line, n, '\n', f);
+	}
+
 	size_t art_fread(void *p, size_t size, size_t n, void *f)
 	{
 		if (std_index(f) >= 0) return 0;
@@ -252,6 +264,8 @@ static Export const exports[] = {
 	{ "fdopen",   (void *)art_fdopen },
 	{ "fclose",   (void *)art_fclose },
 	{ "fgets",    (void *)art_fgets },
+	{ "getline",  (void *)art_getline },
+	{ "getdelim", (void *)art_getdelim },
 	{ "fread",    (void *)art_fread },
 	{ "fgetc",    (void *)art_fgetc },
 	{ "getc",     (void *)art_fgetc },
