@@ -265,6 +265,9 @@ struct Loader : Noncopyable
 			config.with_optional_sub_node("properties", [&] (Node const &n) {
 				_local_properties = true;
 				_properties_file = n.attribute_value("file", Path()); });
+			config.for_each_sub_node("undeclared_service", [&] (Node const &n) {
+				Android_rt::add_undeclared_service(
+					n.attribute_value("name", String<128>()).string()); });
 			config.for_each_sub_node("chardev", [&] (Node const &n) {
 				Android_rt::add_chardev_prefix(
 					n.attribute_value("prefix", Path()).string()); });
@@ -313,7 +316,7 @@ struct Loader : Noncopyable
 		_linker.add_system_path("/apex/com.android.runtime/lib64");
 		static char const * const replaced[] = {
 			"libc.so", "libm.so", "libdl.so", "libdl_android.so", "liblog.so",
-			"libbinder_ndk.so" };
+			"libbinder_ndk.so", "libsitril-client.so" };
 		for (char const *r : replaced) _linker.replace(r);
 
 		pthread_attr_t attr;

@@ -44,6 +44,8 @@ namespace Android_rt {
 	Export_group signal_exports();
 	Export_group platform_exports();
 	Export_group unwind_exports();
+	Export_group ril_exports();
+	Export_group math_exports();
 
 	/**
 	 * Initial system properties from a 'getprop' dump ("[name]: [value]")
@@ -132,6 +134,14 @@ namespace Android_rt {
 	 * Announce the Android_binder service (instances added by the program)
 	 */
 	void export_binder_service();
+
+	/**
+	 * Name a service instance that does not exist in this system, as one
+	 * missing from Android's VINTF manifest: isDeclared() is false, and
+	 * waitForService() returns null at once (loader config
+	 * <undeclared_service name="..."/>)
+	 */
+	void add_undeclared_service(char const *instance);
 
 	/**
 	 * Log every binder transaction and callback-ring push as

@@ -12,7 +12,7 @@ RT_SRC  := runtime.cc io.cc sym_stdio.cc sym_log.cc sym_string.cc sym_thread.cc 
            sym_file.cc sym_prop.cc sym_dl.cc sym_locale.cc sym_system.cc \
            sym_fortify.cc dev.cc chardev.cc sym_parcel.cc sym_binder.cc \
            sym_signal.cc sym_platform.cc sym_unwind.cc sock.cc profile.cc \
-           prop_service.cc
+           prop_service.cc sym_ril.cc sym_math.cc
 
 OBJ := app/android_loader/main.o \
        $(addprefix lib/android_elf/,$(ELF_SRC:.cc=.o)) \

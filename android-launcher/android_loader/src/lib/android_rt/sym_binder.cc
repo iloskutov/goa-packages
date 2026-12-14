@@ -937,6 +937,32 @@ namespace {
 }
 
 
+namespace {
+
+	enum { MAX_UNDECLARED = 8, INSTANCE_LEN = 128 };
+
+	char     undeclared_services[MAX_UNDECLARED][INSTANCE_LEN];
+	unsigned undeclared_count;
+
+	bool undeclared(char const *instance)
+	{
+		for (unsigned i = 0; instance && i < undeclared_count; i++)
+			if (!::strcmp(instance, undeclared_services[i])) return true;
+		return false;
+	}
+}
+
+
+void Android_rt::add_undeclared_service(char const *instance)
+{
+	if (undeclared_count == MAX_UNDECLARED) {
+		Genode::warning("android_rt: too many <undeclared_service> nodes");
+		return;
+	}
+	Genode::copy_cstring(undeclared_services[undeclared_count++], instance, INSTANCE_LEN);
+}
+
+
 /****************************************
  ** libbinder_ndk C API (the exports) **
  ****************************************/
@@ -1161,10 +1187,17 @@ extern "C" {
 		return STATUS_OK;
 	}
 
-	bool AServiceManager_isDeclared(char const *) { return true; }
+	bool AServiceManager_isDeclared(char const *instance)
+	{
+		return !undeclared(instance);
+	}
 
 	AIBinder *AServiceManager_waitForService(char const *instance)
 	{
+		if (undeclared(instance)) {
+			log("android_rt: waitForService('", Cstring(instance), "'): not declared");
+			return nullptr;
+		}
 		return client().wait_for_service(instance);
 	}
 

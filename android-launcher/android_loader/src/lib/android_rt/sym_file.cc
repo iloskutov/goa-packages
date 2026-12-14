@@ -105,6 +105,8 @@ extern "C" {
 		return check(close(fd));
 	}
 
+	enum { EAGAIN_CONFIRM_MS = 10 };
+
 	/* a short read of a regular file continues like Linux (full_read.h) */
 	bool regular_file(int fd)
 	{
@@ -115,7 +117,19 @@ extern "C" {
 	ssize_t art_read(int fd, void *b, size_t n)
 	{
 		if (is_dev_fd(fd)) return dev_read(fd, b, n);
-		ssize_t const first = read(fd, b, n);
+		ssize_t first = read(fd, b, n);
+
+		/*
+		 * A non-blocking read of a VFS file is ready only after the file
+		 * system confirmed it, which a read of part of the data revokes:
+		 * the rest of a message in a pipe would read as EAGAIN, where Linux
+		 * returns it. The confirmation takes a round trip if data is there.
+		 */
+		if (first < 0 && errno == EAGAIN) {
+			pollfd p { fd, POLLIN, 0 };
+			if (::poll(&p, 1, EAGAIN_CONFIRM_MS) > 0)
+				first = read(fd, b, n);
+		}
 		if (first <= 0 || size_t(first) == n || !regular_file(fd))
 			return check(first);
 		return read_full(first, n, [&] (unsigned long done) -> long {
@@ -515,7 +529,12 @@ extern "C" {
 	}
 	int     art_access(char const *p, int m)           { return check(access(p, m)); }
 	int     art_unlink(char const *p)                  { return check(unlink(p)); }
-	int     art_mkdir(char const *p, mode_t m)         { return check(mkdir(p, m)); }
+	/* the VFS fails a directory that exists with another error than Linux */
+	int art_mkdir(char const *p, mode_t m)
+	{
+		if (access(p, F_OK) == 0) { set_errno(17 /* EEXIST */); return -1; }
+		return check(mkdir(p, m));
+	}
 
 	/*
 	 * A named pipe cannot be created at run time: one the VFS provides
