@@ -1,0 +1,8 @@
+_/api/base
+_/api/os
+_/api/libc
+_/api/gui_session
+_/api/input_session
+_/api/framebuffer_session
+_/api/timer_session
+_/api/lvgl

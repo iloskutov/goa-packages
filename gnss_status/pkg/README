@@ -1,0 +1,15 @@
+GNSS Status: the fix and the satellites of the ROM 'gnss_state'
+
+The fix at the top (time, position, altitude, speed, bearing, dilutions,
+satellites used, tracked and visible) and the satellites below, used ones
+first, then by signal strength. An LVGL client of one GUI session; the state
+is the ROM 'gnss_state', e.g., the report of 'gnss_nmea' (project
+'android-launcher'):
+
+! gnss_state | fix: 3d | utc: 2026-12-14 12:35:19 | latitude: 48.1173000
+!            | longitude: 11.5166667 | altitude_m: 545.4 | used: 1
+!            | tracked: 1 | visible: 2
+!   + satellite | system: GPS | id: 4 | band: L1 | cn0: 46 | elevation: 40 | azimuth: 83 | used: yes
+!   + satellite | system: GPS | id: 25 | elevation: 10 | azimuth: 50
+
+ROM: the font 'LiberationSans-Regular.ttf'.
