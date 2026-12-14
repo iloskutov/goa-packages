@@ -1,0 +1,41 @@
+GNSS state from the NMEA of the phone's gpsd
+
+The component 'gnss_nmea' starts a job of the phone's GNSS daemon gpsd and
+reports the receiver's state from gpsd's NMEA output. gpsd computes fixes only
+on request. Without Android's GNSS HAL, the request is a job of gpsd's config
+(gps.xml), started over gpsd's control pipe ('CtrlPipe', with
+'CtrlPipeEnabled="true"') with the sentence "$pglirm,start_brm,<config>,<job>".
+gpsd writes NMEA 0183 to its 'NmeaOutName'. Both are fifos of the broker
+'android_fifo' (session Android_fifo), rings in memory shared with gpsd's
+loader ('+ fifo | path: ... | label: <name>'). The control fifo stays open
+as long as the component runs: gpsd's select() would see the end of it.
+
+Config, with the defaults:
+
+! config | ctrl: glgpsctrl | nmea: nmea_out | brm_file: /etc/gps.xml | job: Periodic | verbose: no
+
+:ctrl, nmea: the names of the two fifos at the broker (session labels).
+:brm_file, job: the config file as gpsd sees it and the job in it.
+:verbose: log every NMEA sentence.
+
+The report "gnss_state" is generated at the end of every epoch (RMC):
+
+! gnss_state | fix: 3d | utc: 2026-12-14 12:35:19 | latitude: 48.1173000
+!            | longitude: 11.5166667 | altitude_m: 545.4 | speed_mps: 5.14
+!            | bearing_deg: 84.4 | hdop: 1.3 | pdop: 2.5 | vdop: 2.1
+!            | used: 8 | tracked: 8 | visible: 9
+!   + satellite | system: GPS | id: 4 | band: L1 | cn0: 46 | elevation: 40 | azimuth: 83 | used: yes
+!   ...
+
+'fix' is none, 2d, or 3d. Position, speed, bearing, and the dilutions are
+present only with a fix, 'altitude_m' only with a 3D one. A satellite is
+listed per system and signal (band) of the GSV sentences, without 'cn0' when
+not tracked; 'used' marks the signals of the fix: of the GSA of a system's
+talker (its last field is the signal, none the primary one) and gpsd's
+$PSSGR,GSA (system and signal; the only one of GLONASS). 'used',
+'tracked', and 'visible' count satellites, not their signals. The parser
+('src/nmea.h') has a host test, with an epoch of the Pixel's gpsd:
+
+! c++ -I src test/test_nmea.cc -o test_nmea && ./test_nmea
+
+The scenario 'gnss_pixel' of 'repos/pixel' runs it with gpsd.
