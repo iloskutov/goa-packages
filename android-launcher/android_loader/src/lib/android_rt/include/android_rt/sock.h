@@ -9,12 +9,18 @@
  * an empty list, and /proc/sys/net/ipv6/conf/<if>/disable_ipv6. No socket
  * carries data; every other socket() is refused as before.
  *
- * AF_UNIX stream sockets are served without peers: Android's processes
- * that talk to the daemons through them (e.g. the UMI clients of
- * shared_modem_platform, the Perfetto service) do not exist here. bind,
- * listen, setsockopt and shutdown succeed, accept blocks until the socket
- * is closed (EAGAIN when non-blocking), connect fails with ENOENT. No file
- * is created for the bound path.
+ * AF_UNIX stream and seqpacket sockets are served without peers:
+ * Android's processes that talk to the daemons through them (e.g. the UMI
+ * clients of shared_modem_platform, the Perfetto service) do not exist
+ * here. bind, listen, setsockopt and shutdown succeed, accept blocks until
+ * the socket is closed (EAGAIN when non-blocking), connect fails with
+ * ENOENT. No file is created for the bound path.
+ *
+ * A connect to a silent socket (config: '+ silent_socket | path: ...')
+ * succeeds instead, for a client that would otherwise retry forever (the
+ * CHRE client of the sensor HAL on /dev/socket/chre): its peer takes every
+ * message and never answers, a receive blocks until the socket is closed
+ * (EAGAIN when non-blocking).
  *
  * The descriptors live in their own range above the device descriptors
  * (dev.h), so the 60 control sockets rild opens take no slot there.
@@ -45,6 +51,9 @@ namespace Android_rt {
 	 *         served (the caller refuses it)
 	 */
 	int sock_socket(int domain, int type, int protocol);
+
+	/* an AF_UNIX path whose server takes every message and never answers */
+	void add_silent_socket(char const *path);
 
 	/**
 	 * open() of a /proc file of an interface

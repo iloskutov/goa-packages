@@ -17,6 +17,7 @@
 #include <android_rt/io.h>
 #include <base/log.h>
 #include <base/mutex.h>
+#include <util/string.h>
 
 #include <string.h>
 
@@ -34,9 +35,15 @@ namespace {
 		unsigned       index     = 0;      /* PROC_DISABLE_IPV6: interface */
 		bool           nonblock  = false;  /* UNIX_STREAM */
 		bool           listening = false;  /* UNIX_STREAM */
+		bool           silent    = false;  /* UNIX_STREAM: connected to a silent socket */
 	};
 
-	enum { SOCK_STREAM_ = 1, O_NONBLOCK_ = 04000, E_BADF = 9 };
+	enum { SOCK_STREAM_ = 1, SOCK_SEQPACKET_ = 5, O_NONBLOCK_ = 04000, E_BADF = 9 };
+
+	enum { MAX_SILENT = 4, PATH_LEN = 109 };
+
+	char     silent_paths[MAX_SILENT][PATH_LEN];
+	unsigned silent_count;
 
 	/* Linux struct sockaddr_un: family, then the path (maybe without null) */
 	struct Sockaddr_un { uint16_t family; char path[108]; };
@@ -92,7 +99,8 @@ int Android_rt::sock_socket(int domain, int type, int protocol)
 	else if (domain == AF_INET6_   && kind_of_type == SOCK_DGRAM_) kind = Sock_fd::CTL6;
 	else if (domain == AF_NETLINK_ && kind_of_type == SOCK_RAW_
 	      && protocol == NETLINK_ROUTE_)                           kind = Sock_fd::NETLINK;
-	else if (domain == AF_UNIX_    && kind_of_type == SOCK_STREAM_) kind = Sock_fd::UNIX_STREAM;
+	else if (domain == AF_UNIX_    && (kind_of_type == SOCK_STREAM_
+	                               ||  kind_of_type == SOCK_SEQPACKET_)) kind = Sock_fd::UNIX_STREAM;
 	else return -2;
 
 	Genode::Mutex::Guard guard(mutex);
@@ -106,7 +114,22 @@ int Android_rt::sock_socket(int domain, int type, int protocol)
  * AF_UNIX stream sockets without peers (sock.h)
  */
 
-static void unix_path(void const *addr, unsigned addrlen, char (&out)[109])
+void Android_rt::add_silent_socket(char const *path)
+{
+	if (silent_count == MAX_SILENT) { Genode::warning("android_rt: too many silent sockets"); return; }
+	Genode::copy_cstring(silent_paths[silent_count++], path, PATH_LEN);
+}
+
+
+static bool silent_path(char const *path)
+{
+	for (unsigned i = 0; i < silent_count; i++)
+		if (!strcmp(path, silent_paths[i])) return true;
+	return false;
+}
+
+
+static void unix_path(void const *addr, unsigned addrlen, char (&out)[PATH_LEN])
 {
 	out[0] = 0;
 	if (!addr || addrlen <= 2) return;
@@ -164,13 +187,40 @@ int Android_rt::sock_accept(int fd, int)
 }
 
 
-int Android_rt::sock_connect(int fd, void const *, unsigned)
+int Android_rt::sock_connect(int fd, void const *addr, unsigned addrlen)
 {
+	char path[PATH_LEN];
+	unix_path(addr, addrlen, path);
+
 	Genode::Mutex::Guard guard(mutex);
 	Sock_fd *s = lookup(fd);
 	if (!s || s->kind != Sock_fd::UNIX_STREAM) return -2;
+	if (silent_path(path)) {
+		s->silent = true;
+		Genode::log("android_rt: AF_UNIX socket '", Genode::Cstring(path),
+		            "' connected to a silent peer");
+		return 0;
+	}
 	set_errno(Netif::E_NOENT);     /* no server socket exists */
 	return -1;
+}
+
+
+/* a receive from a silent socket: nothing ever arrives */
+static ssize_t silent_recv(int fd, int flags)
+{
+	enum { MSG_DONTWAIT_ = 0x40 };
+
+	for (;;) {
+		unsigned const gen = io_generation();
+		{
+			Genode::Mutex::Guard guard(mutex);
+			Sock_fd *s = lookup(fd);
+			if (!s) { set_errno(E_BADF); return -1; }   /* closed while waiting */
+			if (s->nonblock || (flags & MSG_DONTWAIT_)) { set_errno(Netif::E_AGAIN); return -1; }
+		}
+		io_wait(gen, -1);
+	}
 }
 
 
@@ -271,6 +321,7 @@ ssize_t Android_rt::sock_send(int fd, void const *buf, size_t n)
 		Genode::Mutex::Guard guard(mutex);
 		Sock_fd *s = lookup(fd);
 		if (!s) { set_errno(9); return -1; }
+		if (s->silent) return ssize_t(n);                       /* taken, never answered */
 		if (s->kind != Sock_fd::NETLINK) err = 13;              /* EACCES, as before */
 		else                             err = s->netlink.send(buf, n);
 	}
@@ -290,13 +341,16 @@ ssize_t Android_rt::sock_recv(int fd, void *buf, size_t n, int flags)
 	enum { MSG_PEEK_ = 2, MSG_TRUNC_ = 0x20 };
 
 	long r = 0;
+	bool silent = false;
 	{
 		Genode::Mutex::Guard guard(mutex);
 		Sock_fd *s = lookup(fd);
 		if (!s) { set_errno(9); return -1; }
-		if (s->kind != Sock_fd::NETLINK) r = -13;
+		if (s->silent) silent = true;
+		else if (s->kind != Sock_fd::NETLINK) r = -13;
 		else r = s->netlink.recv(buf, n, flags & MSG_PEEK_, 1000 /* getpid() */);
 	}
+	if (silent) return silent_recv(fd, flags);
 	if (r == -13)
 		Genode::warning("android_rt: receive on socket fd ", fd, " denied");
 	if (r == -long(Netif::E_AGAIN))
@@ -313,11 +367,12 @@ ssize_t Android_rt::sock_recv(int fd, void *buf, size_t n, int flags)
 ssize_t Android_rt::sock_read(int fd, void *buf, size_t n)
 {
 	Sock_fd::Kind kind = Sock_fd::FREE;
+	bool silent = false;
 	{
 		Genode::Mutex::Guard guard(mutex);
-		if (Sock_fd *s = lookup(fd)) kind = s->kind;
+		if (Sock_fd *s = lookup(fd)) { kind = s->kind; silent = s->silent; }
 	}
-	if (kind == Sock_fd::NETLINK) return sock_recv(fd, buf, n, 0);
+	if (kind == Sock_fd::NETLINK || silent) return sock_recv(fd, buf, n, 0);
 	set_errno(kind == Sock_fd::FREE ? 9 : 22);                  /* EBADF, EINVAL */
 	return -1;
 }
@@ -360,6 +415,7 @@ unsigned Android_rt::sock_ready(int fd)
 	Genode::Mutex::Guard guard(mutex);
 	Sock_fd *s = lookup(fd);
 	if (!s) return 8;
+	if (s->silent) return 2u;                           /* writable, never readable */
 	if (s->kind == Sock_fd::UNIX_STREAM) return 0;      /* no client, no peer */
 	return (s->kind == Sock_fd::NETLINK && s->netlink.readable() ? 1u : 0u) | 2u;
 }

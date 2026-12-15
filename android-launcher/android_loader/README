@@ -54,6 +54,11 @@ sensor HAL waits for its channel nodes so). fopen of such a node gives a
 read-only stream, for a sysfs file a driver serves as node (libusf reads
 aoc_clock_and_kernel_boottime of 'pixel_aoc' so).
 
+A 'silent_socket' node names an AF_UNIX path whose server takes every
+message and never answers: a connect to it succeeds, where it fails with
+ENOENT for other paths. It stops a client that would retry forever, as the
+CHRE client of the sensor HAL on /dev/socket/chre without a CHRE daemon.
+
 The attribute 'trace_io: yes' of the config logs every operation on a
 descriptor of the runtime: device nodes, pipes, eventfds, timerfds, and
 epoll sets, and every open of a VFS file.

@@ -12,6 +12,7 @@
  *   + properties | file: /etc/getprop.txt         ... or a getprop dump
  *   + property_service                            shared properties (android_prop)
  *   + chardev | prefix: /dev/umts_                paths served by Android_chardev
+ *   + silent_socket | path: /dev/socket/chre      AF_UNIX server that never answers
  *   + net_interfaces | prefix: rmnet | count: 30  interfaces besides lo
  *   + profile | lib: android_profile_cbd.lib.so   in-process profile
  *   + export_binder                               announce Android_binder
@@ -40,6 +41,7 @@
 #include <android_rt/runtime.h>
 #include <android_rt/chardev.h>
 #include <android_rt/dev.h>
+#include <android_rt/sock.h>
 
 #include <fcntl.h>
 #include <pthread.h>
@@ -272,6 +274,8 @@ struct Loader : Noncopyable
 					n.attribute_value("name", String<128>()).string()); });
 			config.for_each_sub_node("fifo", [&] (Node const &n) {
 				Android_rt::add_fifo(n.attribute_value("path", Path()).string()); });
+			config.for_each_sub_node("silent_socket", [&] (Node const &n) {
+				Android_rt::add_silent_socket(n.attribute_value("path", Path()).string()); });
 			config.for_each_sub_node("chardev", [&] (Node const &n) {
 				Android_rt::add_chardev_prefix(
 					n.attribute_value("prefix", Path()).string()); });
