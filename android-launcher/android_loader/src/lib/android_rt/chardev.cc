@@ -10,6 +10,7 @@
 
 #include <android_rt/runtime.h>
 #include <android_rt/chardev.h>
+#include <android_rt/trace.h>
 #include <base/log.h>
 #include <util/string.h>
 
@@ -181,6 +182,8 @@ unsigned Chardev_file::ready()
 	if (io_take_stale(_signal)) {
 		try { _ready = _conn.client().ready(); }
 		catch (...) { _set_hangup(); return Session::HANGUP | Session::READABLE; }
+		Rt_trace::instant("chardev_ready, file: ", Genode::Hex(Genode::addr_t(this)),
+		                  ", ready: ", _ready);
 	}
 	return _ready;
 }

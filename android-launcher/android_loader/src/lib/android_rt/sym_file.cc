@@ -17,6 +17,7 @@
 #include <android_rt/chardev.h>
 #include <android_rt/io.h>
 #include <android_rt/full_read.h>
+#include <android_rt/trace.h>
 #include <base/log.h>
 #include <util/string.h>
 
@@ -149,6 +150,8 @@ extern "C" {
 		else if (tracing_io())
 			Genode::log("io: open ", Genode::Cstring(path), " -> ", fd, " (VFS)");
 		if (fd >= 0 && fd < MAX_FIFO_FDS) fifo_fd[fd] = fifo_path(path);
+		Rt_trace::instant("open, fd: ", fd, ", path: ", Genode::Cstring(path),
+		                  ", flags: ", Genode::Hex(unsigned(flags)));
 		return fd;
 	}
 
@@ -182,9 +185,19 @@ extern "C" {
 		return r;
 	}
 
+	static ssize_t vfs_read(int, void *, size_t);
+
 	ssize_t art_read(int fd, void *b, size_t n)
 	{
 		if (is_dev_fd(fd)) return dev_read(fd, b, n);
+		Rt_trace::begin("vfs_read, fd: ", fd, ", n: ", n);
+		ssize_t const r = vfs_read(fd, b, n);
+		Rt_trace::end("vfs_read, r: ", r, ", errno: ", r < 0 ? *errno_location() : 0);
+		return r;
+	}
+
+	static ssize_t vfs_read(int fd, void *b, size_t n)
+	{
 		ssize_t first = read(fd, b, n);
 
 		/*
@@ -214,7 +227,11 @@ extern "C" {
 
 	ssize_t art_write(int fd, void const *b, size_t n)
 	{
-		return is_dev_fd(fd) ? dev_write(fd, b, n) : check(write(fd, b, n));
+		if (is_dev_fd(fd)) return dev_write(fd, b, n);
+		Rt_trace::begin("vfs_write, fd: ", fd, ", n: ", n);
+		ssize_t const r = check(write(fd, b, n));
+		Rt_trace::end("vfs_write, r: ", r, ", errno: ", r < 0 ? *errno_location() : 0);
+		return r;
 	}
 
 	ssize_t art_pread(int fd, void *b, size_t n, off_t o)
@@ -249,7 +266,32 @@ extern "C" {
 	}
 
 	/* Linux struct pollfd == FreeBSD's; POLLIN 1, POLLOUT 4 on both */
+	/* the descriptors of a wait as "fd/fd/...", for its trace event */
+	struct Fd_list
+	{
+		char text[64] { };
+		unsigned len = 0;
+
+		void add(int fd)
+		{
+			if (len + 12 >= sizeof(text)) return;
+			len += unsigned(snprintf(text + len, sizeof(text) - len, len ? "/%d" : "%d", fd));
+		}
+	};
+
+	static int poll_fds(pollfd *, unsigned long, int);
+
 	int art_poll(pollfd *pfd, unsigned long n, int timeout_ms)
+	{
+		Fd_list fds { };
+		for (unsigned long i = 0; i < n; i++) fds.add(pfd[i].fd);
+		Rt_trace::begin("poll, fds: ", Genode::Cstring(fds.text), ", timeout_ms: ", timeout_ms);
+		int const r = poll_fds(pfd, n, timeout_ms);
+		Rt_trace::end("poll, ready: ", r);
+		return r;
+	}
+
+	static int poll_fds(pollfd *pfd, unsigned long n, int timeout_ms)
 	{
 		/*
 		 * 'io_now_ms()' opens the process' Genode Timer connection on first
@@ -355,6 +397,14 @@ extern "C" {
 		if (cmd == F_GETFL_ && is_dev_fd(fd)) return dev_flags(fd);
 		if (cmd == F_SETFL_ && is_dev_fd(fd)) return dev_set_flags(fd, int(arg));
 		if (cmd == F_GETFD_ || cmd == F_SETFD_) return 0;
+
+		/* a copy (ScopedFileDescriptor::dup of libbinder_ndk), exec unknown */
+		enum { F_DUPFD_ = 0, F_DUPFD_CLOEXEC_ = 1030 };
+		if (cmd == F_DUPFD_ || cmd == F_DUPFD_CLOEXEC_) {
+			int const copy = is_dev_fd(fd) ? dev_dup(fd) : check(fcntl(fd, F_DUPFD, int(arg)));
+			Rt_trace::instant("dup, fd: ", fd, ", copy: ", copy);
+			return copy;
+		}
 
 		/* VFS descriptors: O_NONBLOCK and O_APPEND reach the libc */
 		if (cmd == F_SETFL_) return check(fcntl(fd, F_SETFL, genode_open_flags(int(arg))));
@@ -464,7 +514,9 @@ extern "C" {
 		enum { MAX = 16 };
 		if (max <= 0) { set_errno(22); return -1; }                            /* EINVAL, as Linux */
 		uint32_t e[MAX]; uint64_t d[MAX];
+		Rt_trace::begin("epoll_wait, ep: ", ep, ", timeout_ms: ", timeout_ms);
 		int const n = dev_epoll_wait(ep, e, d, max < MAX ? max : MAX, timeout_ms);
+		Rt_trace::end("epoll_wait, ready: ", n);
 		for (int i = 0; i < n; i++) { ev[i].events = e[i]; ev[i].pad = 0; ev[i].data = d[i]; }
 		return n;
 	}
@@ -475,7 +527,28 @@ extern "C" {
 	}
 
 	/* select() on Linux' 1024-bit fd_set, built on poll() */
+	static int select_fds(int, unsigned long *, unsigned long *, unsigned long *, timeval *);
+
 	int art_select(int nfds, unsigned long *rd, unsigned long *wr, unsigned long *ex, timeval *tv)
+	{
+		Fd_list fds { };
+		for (int fd = 0; fd < nfds && fd < 1024; fd++)
+			if ((rd && ((rd[fd / 64] >> (fd % 64)) & 1)) || (wr && ((wr[fd / 64] >> (fd % 64)) & 1)))
+				fds.add(fd);
+		long const ms = tv ? long(tv->tv_sec) * 1000 + tv->tv_usec / 1000 : -1;
+		Rt_trace::begin("select, fds: ", Genode::Cstring(fds.text), ", timeout_ms: ", ms);
+		int const r = select_fds(nfds, rd, wr, ex, tv);
+		Fd_list rd_fds { }, wr_fds { };
+		for (int fd = 0; r > 0 && fd < nfds && fd < 1024; fd++) {
+			if (rd && ((rd[fd / 64] >> (fd % 64)) & 1)) rd_fds.add(fd);
+			if (wr && ((wr[fd / 64] >> (fd % 64)) & 1)) wr_fds.add(fd);
+		}
+		Rt_trace::end("select, ready: ", r, ", rd: ", Genode::Cstring(rd_fds.text),
+		              ", wr: ", Genode::Cstring(wr_fds.text));
+		return r;
+	}
+
+	static int select_fds(int nfds, unsigned long *rd, unsigned long *wr, unsigned long *ex, timeval *tv)
 	{
 		long long const tv_ms = tv ? (long long)tv->tv_sec * 1000 + tv->tv_usec / 1000 : -1;
 		int const timeout_ms = tv_ms > 0x7fffffff ? 0x7fffffff : int(tv_ms);
@@ -638,7 +711,9 @@ extern "C" {
 	int art_dup2(int a, int b)
 	{
 		if (is_dev_fd(a) || is_dev_fd(b)) { set_errno(22); return -1; }
-		return check(dup2(a, b));
+		int const copy = check(dup2(a, b));
+		Rt_trace::instant("dup, fd: ", a, ", copy: ", copy);
+		return copy;
 	}
 
 	/* *at variants: only AT_FDCWD (-100 on Linux and FreeBSD) */
@@ -667,8 +742,9 @@ extern "C" {
 
 	int art_dup(int fd)
 	{
-		if (is_dev_fd(fd)) return dev_dup(fd);
-		return check(dup(fd));
+		int const copy = is_dev_fd(fd) ? dev_dup(fd) : check(dup(fd));
+		Rt_trace::instant("dup, fd: ", fd, ", copy: ", copy);
+		return copy;
 	}
 	int     art_access(char const *p, int m)           { return is_chardev_path(p) ? 0 : check(access(p, m)); }
 	int     art_unlink(char const *p)                  { return check(unlink(p)); }
@@ -832,9 +908,21 @@ extern "C" {
 		return 0;
 	}
 
-	int art_nanosleep(timespec const *req, timespec *rem) { return check(nanosleep(req, rem)); }
+	int art_nanosleep(timespec const *req, timespec *rem)
+	{
+		Rt_trace::begin("sleep, us: ", req ? long(req->tv_sec) * 1000000 + req->tv_nsec / 1000 : 0);
+		int const r = check(nanosleep(req, rem));
+		Rt_trace::end("sleep");
+		return r;
+	}
 
-	int art_usleep(unsigned us) { return check(usleep(us)); }
+	int art_usleep(unsigned us)
+	{
+		Rt_trace::begin("sleep, us: ", us);
+		int const r = check(usleep(us));
+		Rt_trace::end("sleep");
+		return r;
+	}
 
 	unsigned art_sleep(unsigned s) { return sleep(s); }
 

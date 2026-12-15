@@ -13,6 +13,7 @@
 #include <android_rt/dev.h>
 #include <android_rt/io.h>
 #include <android_rt/sock.h>
+#include <android_rt/trace.h>
 #include <base/log.h>
 #include <base/mutex.h>
 #include <util/construct_at.h>
@@ -457,6 +458,7 @@ static Chardev_file::Status chardev_io(int fd, unsigned need, int &err, auto con
 		s = attempt(*f);
 		if (s != Status::WOULD_BLOCK) break;
 
+		Rt_trace::begin("chardev_wait, fd: ", fd, ", need: ", need);
 		Chardev_slice slice { };
 		for (;;) {
 			unsigned const gen = io_generation();
@@ -473,7 +475,10 @@ static Chardev_file::Status chardev_io(int fd, unsigned need, int &err, auto con
 			if (closing)  { err = 9;  s = Status::ERROR; break; }   /* EBADF */
 			if (nonblock) { err = 11; s = Status::ERROR; break; }   /* EAGAIN */
 
-			if (slice.probe) { f->probe(); slice.probe = false; }
+			if (slice.probe) {
+				Rt_trace::instant("chardev_slice_probe, fd: ", fd);
+				f->probe(); slice.probe = false;
+			}
 			unsigned const r = f->ready();
 			if (r & Session::HANGUP) { s = Status::HANGUP; break; }   /* read 0, write EPIPE */
 			if (r & need) break;                                        /* retry the operation */
@@ -481,6 +486,7 @@ static Chardev_file::Status chardev_io(int fd, unsigned need, int &err, auto con
 			int const wait = slice.cap(true, -1);
 			slice.waited(true, io_wait(gen, wait), wait);
 		}
+		Rt_trace::end("chardev_wait, status: ", unsigned(s));
 		if (s != Status::WOULD_BLOCK) break;
 	}
 	chardev_release(fd);

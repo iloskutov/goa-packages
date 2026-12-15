@@ -16,6 +16,7 @@
 #include <android_rt/runtime.h>
 #include <android_rt/chardev.h>
 #include <android_rt/dev.h>
+#include <android_rt/trace.h>
 #include <base/log.h>
 #include <base/mutex.h>
 #include <util/string.h>
@@ -202,6 +203,7 @@ extern "C" {
 			return nullptr; }
 		Art_file *f = (Art_file *)calloc(1, sizeof(Art_file));
 		f->genode = g;
+		Rt_trace::instant("fopen, fd: ", fileno(g), ", path: ", Genode::Cstring(path));
 		return f;
 	}
 

@@ -24,6 +24,7 @@
 #include <android_rt/runtime.h>
 #include <android_rt/linux_abi.h>
 #include <android_rt/deadline.h>
+#include <android_rt/trace.h>
 #include <base/log.h>
 
 #include <errno.h>
@@ -318,7 +319,10 @@ extern "C" {
 
 	int art_pthread_cond_wait(Bionic_cond *c, Bionic_mutex *m)
 	{
-		return linux_err(pthread_cond_wait(genode_cond(c), genode_mutex(m)));
+		Rt_trace::begin("cond_wait, cond: ", Genode::Hex(Genode::addr_t(c)));
+		int const r = linux_err(pthread_cond_wait(genode_cond(c), genode_mutex(m)));
+		Rt_trace::end("cond_wait, r: ", r);
+		return r;
 	}
 
 	/* the deadline is of the cond's clock */
@@ -329,9 +333,13 @@ extern "C" {
 	}
 
 	/* the deadline is CLOCK_MONOTONIC, as the Genode condition variable measures */
-	static int cond_timedwait_monotonic(Bionic_cond *c, Bionic_mutex *m, timespec const *abstime)
+	static int cond_timedwait_monotonic(Bionic_cond *c, Bionic_mutex *m, timespec const *abstime,
+	                                    long ms)
 	{
-		return linux_err(pthread_cond_timedwait(genode_cond(c), genode_mutex(m), abstime));
+		Rt_trace::begin("cond_timedwait, cond: ", Genode::Hex(Genode::addr_t(c)), ", ms: ", ms);
+		int const r = linux_err(pthread_cond_timedwait(genode_cond(c), genode_mutex(m), abstime));
+		Rt_trace::end("cond_timedwait, r: ", r);   /* 110: timed out */
+		return r;
 	}
 
 	/*
@@ -368,7 +376,9 @@ extern "C" {
 		case Deadline::AT:      break;
 		}
 		timespec const deadline { .tv_sec = time_t(d.at.sec), .tv_nsec = d.at.nsec };
-		return cond_timedwait_monotonic(c, m, &deadline);
+		long const ms = long(deadline.tv_sec - mono.tv_sec) * 1000
+		              + (deadline.tv_nsec - mono.tv_nsec) / 1000000;
+		return cond_timedwait_monotonic(c, m, &deadline, ms);
 	}
 
 	int art_pthread_cond_signal(Bionic_cond *c)    { return linux_err(pthread_cond_signal(genode_cond(c))); }
@@ -436,7 +446,10 @@ extern "C" {
 
 	int art_sem_wait(Bionic_sem *s)
 	{
-		return sem_wait(genode_sem(s)) ? (set_errno_from_libc(), -1) : 0;
+		Rt_trace::begin("sem_wait, sem: ", Genode::Hex(Genode::addr_t(s)));
+		int const r = sem_wait(genode_sem(s)) ? (set_errno_from_libc(), -1) : 0;
+		Rt_trace::end("sem_wait, r: ", r);
+		return r;
 	}
 
 	/*

@@ -10,6 +10,7 @@
 
 #include <android_rt/runtime.h>
 #include <android_rt/io.h>
+#include <android_rt/trace.h>
 #include <util/reconstructible.h>
 
 #include <pthread.h>
@@ -44,6 +45,8 @@ namespace {
 	{
 		for (;;) {
 			Genode::Signal s = receiver->wait_for_signal();
+			Rt_trace::instant("io_signal, ctx: ", Genode::Hex(Genode::addr_t(s.context())),
+			                  ", num: ", s.num());
 			if (Io_signal *ctx = static_cast<Io_signal *>(s.context()))
 				__atomic_store_n(&ctx->stale, 1u, __ATOMIC_RELEASE);
 			io_notify();
@@ -90,9 +93,10 @@ unsigned Android_rt::io_generation() { return __atomic_load_n(&generation, __ATO
 void Android_rt::io_notify()
 {
 	pthread_mutex_lock(&io_mutex);
-	__atomic_add_fetch(&generation, 1u, __ATOMIC_ACQ_REL);
+	unsigned const gen = __atomic_add_fetch(&generation, 1u, __ATOMIC_ACQ_REL);
 	pthread_cond_broadcast(&io_cond);
 	pthread_mutex_unlock(&io_mutex);
+	Rt_trace::instant("io_notify, gen: ", gen);
 }
 
 
@@ -114,13 +118,16 @@ bool Android_rt::io_wait(unsigned seen, int timeout_ms)
 		if (deadline.tv_nsec >= 1000000000) { deadline.tv_sec++; deadline.tv_nsec -= 1000000000; }
 	}
 
+	Rt_trace::begin("io_wait, seen: ", seen, ", timeout_ms: ", timeout_ms);
 	pthread_mutex_lock(&io_mutex);
 	int r = 0;
 	while (io_generation() == seen && r == 0 && timeout_ms != 0)
 		r = timeout_ms < 0 ? pthread_cond_wait(&io_cond, &io_mutex)
 		                   : pthread_cond_timedwait(&io_cond, &io_mutex, &deadline);
-	bool const changed = io_generation() != seen;
+	unsigned const gen = io_generation();
+	bool const changed = gen != seen;
 	pthread_mutex_unlock(&io_mutex);
+	Rt_trace::end("io_wait, woken: ", changed ? 1 : 0, ", gen: ", gen);
 	return changed;
 }
 
@@ -148,6 +155,8 @@ long Android_rt::futex(uint32_t *addr, int op, uint32_t val, timespec const *ts,
 			if (w->addr == addr && !w->woken && (w->bitset & bitset)) { w->woken = true; n++; }
 		if (n) pthread_cond_broadcast(&futex_cond);
 		pthread_mutex_unlock(&futex_mutex);
+		Rt_trace::instant("futex_wake, addr: ", Genode::Hex(Genode::addr_t(addr)), ", max: ", val,
+		                  ", woken: ", n);
 		return n;
 	}
 
@@ -184,6 +193,7 @@ long Android_rt::futex(uint32_t *addr, int op, uint32_t val, timespec const *ts,
 
 	if (__atomic_load_n(addr, __ATOMIC_SEQ_CST) != val) {
 		pthread_mutex_unlock(&futex_mutex);
+		Rt_trace::instant("futex_again, addr: ", Genode::Hex(Genode::addr_t(addr)));
 		set_errno(E_AGAIN);
 		return -1;
 	}
@@ -191,6 +201,8 @@ long Android_rt::futex(uint32_t *addr, int op, uint32_t val, timespec const *ts,
 	Futex_waiter w { addr, bitset, false, futex_waiters };
 	futex_waiters = &w;
 
+	Rt_trace::begin("futex_wait, addr: ", Genode::Hex(Genode::addr_t(addr)), ", val: ", val,
+	                ", timed: ", ts ? 1 : 0);
 	int r = 0;
 	while (!w.woken && r == 0)
 		r = ts ? pthread_cond_timedwait(&futex_cond, &futex_mutex, &deadline)
@@ -200,6 +212,7 @@ long Android_rt::futex(uint32_t *addr, int op, uint32_t val, timespec const *ts,
 		if (*p == &w) { *p = w.next; break; }
 
 	pthread_mutex_unlock(&futex_mutex);
+	Rt_trace::end("futex_wait, woken: ", w.woken ? 1 : 0);
 
 	if (w.woken) return 0;
 	set_errno(E_TIMEDOUT);
