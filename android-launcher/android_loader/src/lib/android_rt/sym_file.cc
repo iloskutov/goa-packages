@@ -14,6 +14,7 @@
 #include <android_rt/runtime.h>
 #include <android_rt/linux_abi.h>
 #include <android_rt/dev.h>
+#include <android_rt/chardev.h>
 #include <android_rt/io.h>
 #include <android_rt/full_read.h>
 #include <base/log.h>
@@ -145,6 +146,8 @@ extern "C" {
 		if (fd < 0)
 			Genode::warning("android_rt: open '", Genode::Cstring(path), "' flags ",
 			                Genode::Hex(flags), " failed, errno ", *errno_location());
+		else if (tracing_io())
+			Genode::log("io: open ", Genode::Cstring(path), " -> ", fd, " (VFS)");
 		if (fd >= 0 && fd < MAX_FIFO_FDS) fifo_fd[fd] = fifo_path(path);
 		return fd;
 	}
@@ -262,10 +265,13 @@ extern "C" {
 			unsigned const gen = io_generation();
 			int  ready = 0;
 			bool vfs_fds = false, chardevs = false;
+			long timer = -1;                     /* ms until a timerfd's expiry */
 			for (unsigned long i = 0; i < n; i++) {
 				pfd[i].revents = 0;
 				if (pfd[i].fd < 0) continue;
 				if (is_dev_fd(pfd[i].fd)) {
+					long const left = dev_timer_left_ms(pfd[i].fd);
+					if (left >= 0 && (timer < 0 || left < timer)) timer = left;
 					bool c = false;
 					unsigned const r = dev_ready(pfd[i].fd, slice.probe, c);
 					chardevs |= c;
@@ -291,6 +297,7 @@ extern "C" {
 				wait = int(left);
 			}
 			if (vfs_fds && (wait < 0 || wait > 10)) wait = 10;
+			if (timer >= 0 && (wait < 0 || wait > timer)) wait = int(timer) + 1;
 			wait = slice.cap(chardevs, wait);
 			slice.waited(chardevs, io_wait(gen, wait), wait);
 		}
@@ -388,8 +395,60 @@ extern "C" {
 	 */
 	int art_inotify_init1(int flags)                     { return dev_eventfd(0, flags); }
 	int art_inotify_init()                               { return dev_eventfd(0, 0); }
-	int art_inotify_add_watch(int, char const *, uint32_t) { return 1; }
+	int art_inotify_add_watch(int fd, char const *path, uint32_t mask)
+	{
+		if (tracing_io())
+			Genode::log("io: inotify_add_watch ", fd, " ", Genode::Cstring(path), " ", Genode::Hex(mask));
+		return 1;
+	}
 	int art_inotify_rm_watch(int, int)                   { return 0; }
+	/*
+	 * timerfd (libusf's timers): the time is the monotonic one, an absolute
+	 * time (TFD_TIMER_ABSTIME) is taken relative to the clock given
+	 */
+	struct Linux_itimerspec { timespec interval, value; };
+
+	static long ms_of(timespec const &t) { return long(t.tv_sec) * 1000 + (t.tv_nsec + 999999) / 1000000; }
+
+	static timespec ts_of(long ms) { return { time_t(ms / 1000), long(ms % 1000) * 1000000 }; }
+
+	static int timerfd_clock[DEV_FD_COUNT];
+
+	int art_clock_gettime(int, timespec *);
+
+	int art_timerfd_create(int clock, int flags)
+	{
+		int const fd = dev_timerfd(flags);
+		if (fd >= DEV_FD_BASE) timerfd_clock[fd - DEV_FD_BASE] = clock;
+		return fd;
+	}
+
+	int art_timerfd_settime(int fd, int flags, Linux_itimerspec const *v, Linux_itimerspec *old)
+	{
+		if (!v) { set_errno(14); return -1; }                  /* EFAULT */
+		bool const zero = !v->value.tv_sec && !v->value.tv_nsec;
+		long value = ms_of(v->value);
+		if (!zero && (flags & 1) && fd >= DEV_FD_BASE && fd - DEV_FD_BASE < int(DEV_FD_COUNT)) {
+			timespec now { };                                  /* TFD_TIMER_ABSTIME */
+			art_clock_gettime(timerfd_clock[fd - DEV_FD_BASE], &now);
+			value -= long(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
+			if (value < 1) value = 1;
+		}
+		long old_value = 0, old_interval = 0;
+		if (dev_timer_set(fd, zero ? 0 : value, ms_of(v->interval), old_value, old_interval))
+			return -1;
+		if (old) *old = { ts_of(old_interval), ts_of(old_value) };
+		return 0;
+	}
+
+	int art_timerfd_gettime(int fd, Linux_itimerspec *cur)
+	{
+		long value = 0, interval = 0;
+		if (dev_timer_set(fd, -1, 0, value, interval)) return -1;
+		if (cur) *cur = { ts_of(interval), ts_of(value) };
+		return 0;
+	}
+
 	int art_pipe2(int fds[2], int flags)         { return dev_pipe(fds, flags); }
 	int art_pipe(int fds[2])                     { return dev_pipe(fds, 0); }
 	int art_epoll_create1(int)                   { return dev_epoll_create(); }
@@ -436,6 +495,7 @@ extern "C" {
 			int  ready    = 0;
 			bool vfs_fds  = false;
 			bool chardevs = false;
+			long timer    = -1;                  /* ms until a timerfd's expiry */
 			unsigned long r_out[16] = { }, w_out[16] = { };
 			for (int fd = 0; fd < nfds && fd < 1024; fd++) {
 				bool const want_r = rd && ((rd[fd / 64] >> (fd % 64)) & 1);
@@ -443,6 +503,8 @@ extern "C" {
 				if (!want_r && !want_w) continue;
 				unsigned r;
 				if (is_dev_fd(fd)) {
+					long const left = dev_timer_left_ms(fd);
+					if (left >= 0 && (timer < 0 || left < timer)) timer = left;
 					bool c = false;
 					r = dev_ready(fd, slice.probe, c);
 					chardevs |= c;
@@ -472,6 +534,7 @@ extern "C" {
 				return ready;
 			}
 			if (vfs_fds && (wait < 0 || wait > 10)) wait = 10;
+			if (timer >= 0 && (wait < 0 || wait > timer)) wait = int(timer) + 1;
 			wait = slice.cap(chardevs, wait);
 			slice.waited(chardevs, io_wait(gen, wait), wait);
 		}
@@ -603,7 +666,7 @@ extern "C" {
 		if (is_dev_fd(fd)) { set_errno(22); return -1; }
 		return check(dup(fd));
 	}
-	int     art_access(char const *p, int m)           { return check(access(p, m)); }
+	int     art_access(char const *p, int m)           { return is_chardev_path(p) ? 0 : check(access(p, m)); }
 	int     art_unlink(char const *p)                  { return check(unlink(p)); }
 	/* the VFS fails a directory that exists with another error than Linux */
 	int art_mkdir(char const *p, mode_t m)
@@ -629,8 +692,22 @@ extern "C" {
 	int     art_rmdir(char const *p)                   { return check(rmdir(p)); }
 	int     art_isatty(int)                            { return 0; }
 
+	/*
+	 * A device node served as Android_chardev is no VFS file: it exists as
+	 * a character device, as its descriptor does for fstat (libusf waits
+	 * until stat finds its channel nodes before it uses them)
+	 */
+	static bool stat_chardev(char const *path, Linux::Stat *l)
+	{
+		if (!is_chardev_path(path)) return false;
+		memset(l, 0, sizeof(*l));
+		l->st_mode = 0020666;
+		return true;
+	}
+
 	int art_stat(char const *path, Linux::Stat *l)
 	{
+		if (stat_chardev(path, l)) return 0;
 		struct stat g;
 		if (check(stat(path, &g)) < 0) return -1;
 		to_linux(g, *l);
@@ -640,6 +717,7 @@ extern "C" {
 
 	int art_lstat(char const *path, Linux::Stat *l)
 	{
+		if (stat_chardev(path, l)) return 0;
 		struct stat g;
 		if (check(lstat(path, &g)) < 0) return -1;
 		to_linux(g, *l);
@@ -821,6 +899,9 @@ static Export const exports[] = {
 	{ "dup",         (void *)art_dup },
 	{ "dup2",        (void *)art_dup2 },
 	{ "eventfd",     (void *)art_eventfd },
+	{ "timerfd_create",  (void *)art_timerfd_create },
+	{ "timerfd_settime", (void *)art_timerfd_settime },
+	{ "timerfd_gettime", (void *)art_timerfd_gettime },
 	{ "inotify_init1",     (void *)art_inotify_init1 },
 	{ "inotify_init",      (void *)art_inotify_init },
 	{ "inotify_add_watch", (void *)art_inotify_add_watch },

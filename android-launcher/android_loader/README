@@ -48,6 +48,14 @@ return after the server confirmed again that data is there:
 
 ! + fifo | path: /data/vendor/gps/glgpsctrl
 
+A device node below a 'chardev' prefix is a character device for stat and
+access as well, as programs check before they open it (libusf of the
+sensor HAL waits for its channel nodes so).
+
+The attribute 'trace_io: yes' of the config logs every operation on a
+descriptor of the runtime: device nodes, pipes, eventfds, timerfds, and
+epoll sets, and every open of a VFS file.
+
 The libc's random device ('rng') is required: the stack-guard canary of the
 Android objects and the 16 bytes of AT_RANDOM, which bionic code treats as
 secret, are read from it at start. Without one, the program does not start.

@@ -26,6 +26,13 @@
 
 using namespace Android_rt;
 
+static bool trace;
+
+void Android_rt::trace_io(bool on) { trace = on; }
+bool Android_rt::tracing_io()      { return trace; }
+
+#define TRACE(...) do { if (trace) Genode::log("io: ", __VA_ARGS__); } while (0)
+
 namespace {
 
 	enum { MAX_DEV_FDS = DEV_FD_COUNT, LINE_MAX = 512 };   /* rild: ~32 pipes + epolls + channels */
@@ -48,7 +55,8 @@ namespace {
 	struct Dev_fd
 	{
 		enum Kind { FREE, LOG, EVENTFD, EPOLL, PIPE_R, PIPE_W,
-		            CHARDEV       /* Android_chardev session */
+		            CHARDEV,      /* Android_chardev session */
+		            TIMERFD
 		} kind;
 		char line[LINE_MAX];      /* LOG: pending partial line */
 		unsigned line_len;
@@ -60,6 +68,8 @@ namespace {
 		Chardev_file *chardev;       /* CHARDEV */
 		unsigned      users;         /* CHARDEV: in-flight read/write/ioctl calls */
 		bool          closing;       /* CHARDEV: close() while users > 0; last user frees */
+		bool     armed;              /* TIMERFD */
+		long     deadline, interval; /* TIMERFD: io_now_ms() of the next expiry, period (0 once) */
 	};
 
 	Genode::Mutex mutex;
@@ -71,6 +81,14 @@ namespace {
 		int const i = fd - DEV_FD_BASE;
 		return (i >= 0 && i < MAX_DEV_FDS && fds[i].kind != Dev_fd::FREE) ? &fds[i] : nullptr;
 	}
+}
+
+
+/* expirations of an armed timer due at 'now' */
+static uint64_t timer_expirations(Dev_fd const &d, long now)
+{
+	if (!d.armed || now < d.deadline) return 0;
+	return 1 + (d.interval ? uint64_t(now - d.deadline) / uint64_t(d.interval) : 0);
 }
 
 
@@ -95,7 +113,49 @@ int Android_rt::dev_eventfd(unsigned initval, int flags)
 	Dev_fd &d = fds[fd - DEV_FD_BASE];
 	d.counter  = initval;
 	d.nonblock = flags & 04000;                  /* EFD_NONBLOCK = O_NONBLOCK */
+	TRACE("eventfd ", initval, " -> ", fd);
 	return fd;
+}
+
+
+int Android_rt::dev_timerfd(int flags)
+{
+	Genode::Mutex::Guard guard(mutex);
+	int const fd = alloc_fd_locked(Dev_fd::TIMERFD);
+	if (fd >= 0) fds[fd - DEV_FD_BASE].nonblock = flags & 04000;   /* TFD_NONBLOCK */
+	TRACE("timerfd -> ", fd);
+	return fd;
+}
+
+
+int Android_rt::dev_timer_set(int fd, long value_ms, long interval_ms,
+                              long &old_value_ms, long &old_interval_ms)
+{
+	long const now = io_now_ms();
+	{
+		Genode::Mutex::Guard guard(mutex);
+		Dev_fd *d = lookup(fd);
+		if (!d || d->kind != Dev_fd::TIMERFD) { set_errno(9); return -1; }
+		old_value_ms    = d->armed ? (d->deadline > now ? d->deadline - now : 1) : 0;
+		old_interval_ms = d->interval;
+		if (value_ms < 0) return 0;               /* gettime only */
+		TRACE("timerfd ", fd, " set ", value_ms, " ms, interval ", interval_ms, " ms");
+		d->armed    = value_ms > 0;
+		d->deadline = now + value_ms;
+		d->interval = interval_ms;
+	}
+	io_notify();                                  /* waiters re-cap their waits */
+	return 0;
+}
+
+
+long Android_rt::dev_timer_left_ms(int fd)
+{
+	Genode::Mutex::Guard guard(mutex);
+	Dev_fd *d = lookup(fd);
+	if (!d || d->kind != Dev_fd::TIMERFD || !d->armed) return -1;
+	long const left = d->deadline - io_now_ms();
+	return left > 0 ? left : 0;
 }
 
 
@@ -123,6 +183,7 @@ int Android_rt::dev_pipe(int out[2], int flags)
 	pipes[p].used = true; pipes[p].readers = 1; pipes[p].writers = 1;
 	pipes[p].head = 0;    pipes[p].count = 0;
 	out[0] = r; out[1] = w;
+	TRACE("pipe -> ", r, " ", w);
 	return 0;
 }
 
@@ -152,13 +213,16 @@ int Android_rt::dev_set_flags(int fd, int flags)
 int Android_rt::dev_epoll_create()
 {
 	Genode::Mutex::Guard guard(mutex);
-	return alloc_fd_locked(Dev_fd::EPOLL);
+	int const fd = alloc_fd_locked(Dev_fd::EPOLL);
+	TRACE("epoll_create -> ", fd);
+	return fd;
 }
 
 
 int Android_rt::dev_epoll_ctl(int epfd, int op, int fd, uint32_t events, uint64_t data)
 {
 	enum { ADD = 1, DEL = 2, MOD = 3 };
+	TRACE("epoll_ctl ", epfd, " op ", op, " fd ", fd, " events ", Genode::Hex(events));
 	Genode::Mutex::Guard guard(mutex);
 	Dev_fd *e = lookup(epfd);
 	if (!e || e->kind != Dev_fd::EPOLL) { set_errno(9); return -1; }
@@ -201,12 +265,18 @@ int Android_rt::dev_epoll_wait(int epfd, uint32_t *events, uint64_t *datas,
 		int  n = 0;
 		bool vfs      = false;     /* VFS descriptors have no wake-up: re-check every 10 ms */
 		bool chardevs = false;     /* chardevs: probe for a vanished server per slice */
+		long timer    = -1;        /* ms until the first expiry of a watched timerfd */
 		{
 			Genode::Mutex::Guard guard(mutex);
 			Dev_fd *e = lookup(epfd);
 			if (!e || e->kind != Dev_fd::EPOLL) { set_errno(9); return -1; }
 			for (unsigned i = 0; i < e->watch_count && n < max; i++) {
 				if (!is_dev_fd(e->watch[i].fd)) vfs = true;
+				if (Dev_fd *t = lookup(e->watch[i].fd))
+					if (t->kind == Dev_fd::TIMERFD && t->armed) {
+						long const left = t->deadline - io_now_ms();
+						if (timer < 0 || left < timer) timer = left > 0 ? left : 0;
+					}
 				bool c = false;
 				unsigned const r = ready_locked(e->watch[i].fd, slice.probe, c);
 				chardevs |= c;
@@ -218,6 +288,7 @@ int Android_rt::dev_epoll_wait(int epfd, uint32_t *events, uint64_t *datas,
 			}
 		}
 		slice.probe = false;
+		if (n) TRACE("epoll_wait ", epfd, " -> ", n, " first ", Genode::Hex(events[0]), " data ", Genode::Hex(datas[0]));
 		if (n || timeout_ms == 0) return n;
 
 		int wait = -1;
@@ -228,6 +299,7 @@ int Android_rt::dev_epoll_wait(int epfd, uint32_t *events, uint64_t *datas,
 			wait = int(left);
 		}
 		if (vfs && (wait < 0 || wait > 10)) wait = 10;
+		if (timer >= 0 && (wait < 0 || wait > timer)) wait = int(timer) + 1;
 		wait = slice.cap(chardevs, wait);
 		slice.waited(chardevs, io_wait(gen, wait), wait);
 	}
@@ -338,7 +410,7 @@ static Chardev_file::Status chardev_io(int fd, unsigned need, int &err, auto con
 }
 
 
-int Android_rt::dev_open(char const *path, int linux_flags)
+static int _dev_open(char const *path, int linux_flags)
 {
 	if (is_chardev_path(path)) {
 		void *m = ::malloc(sizeof(Chardev_file));
@@ -380,7 +452,7 @@ int Android_rt::dev_open(char const *path, int linux_flags)
 }
 
 
-ssize_t Android_rt::dev_read(int fd, void *buf, size_t n)
+static ssize_t _dev_read(int fd, void *buf, size_t n)
 {
 	if (is_sock_fd(fd)) return sock_read(fd, buf, n);
 
@@ -414,6 +486,25 @@ ssize_t Android_rt::dev_read(int fd, void *buf, size_t n)
 		mutex.release();
 		io_notify();                               /* writable/readable changed */
 		return 8;
+	}
+	if (d->kind == Dev_fd::TIMERFD) {
+		if (n < 8) { mutex.release(); set_errno(22); return -1; }
+		for (;;) {
+			unsigned const gen = io_generation();
+			long const now = io_now_ms();
+			if (uint64_t const exp = timer_expirations(*d, now)) {
+				if (d->interval) d->deadline += long(exp) * d->interval;
+				else             d->armed = false;
+				mutex.release();
+				memcpy(buf, &exp, 8);
+				return 8;
+			}
+			if (d->nonblock) { mutex.release(); set_errno(11); return -1; }   /* EAGAIN */
+			long const left = d->armed ? d->deadline - now : -1;
+			mutex.release(); io_wait(gen, int(left) + (left >= 0 ? 1 : 0)); mutex.acquire();
+			d = lookup(fd);   /* closed and reused meanwhile? */
+			if (!d || d->kind != Dev_fd::TIMERFD) { mutex.release(); set_errno(9); return -1; }
+		}
 	}
 	if (d->kind == Dev_fd::PIPE_R) {
 		for (;;) {
@@ -479,7 +570,7 @@ static ssize_t pipe_write(int fd, void const *buf, size_t n)
 }
 
 
-ssize_t Android_rt::dev_write(int fd, void const *buf, size_t n)
+static ssize_t _dev_write(int fd, void const *buf, size_t n)
 {
 	if (is_sock_fd(fd)) return sock_write(fd, buf, n);
 
@@ -532,7 +623,7 @@ ssize_t Android_rt::dev_write(int fd, void const *buf, size_t n)
 }
 
 
-int Android_rt::dev_ioctl(int fd, unsigned long cmd, void *arg)
+static int _dev_ioctl(int fd, unsigned long cmd, void *arg)
 {
 	if (is_sock_fd(fd)) return sock_ioctl(fd, cmd, arg);
 
@@ -577,7 +668,7 @@ void Android_rt::dev_forget_fd(int fd)
 }
 
 
-int Android_rt::dev_close(int fd)
+static int _dev_close(int fd)
 {
 	if (is_sock_fd(fd)) { dev_forget_fd(fd); return sock_close(fd); }
 
@@ -625,6 +716,7 @@ static unsigned ready_locked(int fd, bool probe, bool &chardev)
 	switch (d->kind) {
 	case Dev_fd::LOG:     return 2;
 	case Dev_fd::EVENTFD: return (d->counter ? 1 : 0) | 2;
+	case Dev_fd::TIMERFD: return timer_expirations(*d, io_now_ms()) ? 1 : 0;
 	case Dev_fd::CHARDEV:
 		chardev = true;
 		if (probe) d->chardev->probe();
@@ -644,4 +736,46 @@ unsigned Android_rt::dev_ready(int fd, bool probe, bool &chardev)
 {
 	Genode::Mutex::Guard guard(mutex);
 	return ready_locked(fd, probe, chardev);
+}
+
+
+ssize_t Android_rt::dev_read(int fd, void *buf, size_t n)
+{
+	ssize_t const r = _dev_read(fd, buf, n);
+	if (r < 0) TRACE("read ", fd, " ", n, " -> ", r, " errno ", *errno_location());
+	else TRACE("read ", fd, " ", n, " -> ", r);
+	return r;
+}
+
+ssize_t Android_rt::dev_write(int fd, void const *buf, size_t n)
+{
+	ssize_t const r = _dev_write(fd, buf, n);
+	if (r < 0) TRACE("write ", fd, " ", n, " -> ", r, " errno ", *errno_location());
+	else TRACE("write ", fd, " ", n, " -> ", r);
+	return r;
+}
+
+int Android_rt::dev_ioctl(int fd, unsigned long cmd, void *arg)
+{
+	int const r = _dev_ioctl(fd, cmd, arg);
+	if (r < 0) TRACE("ioctl ", fd, " ", Genode::Hex(cmd), " -> ", r, " errno ", *errno_location());
+	else TRACE("ioctl ", fd, " ", Genode::Hex(cmd), " -> ", r);
+	return r;
+}
+
+int Android_rt::dev_close(int fd)
+{
+	int const r = _dev_close(fd);
+	if (r < 0) TRACE("close ", fd, " -> ", r, " errno ", *errno_location());
+	else TRACE("close ", fd, " -> ", r);
+	return r;
+}
+
+int Android_rt::dev_open(char const *path, int linux_flags)
+{
+	int const r = _dev_open(path, linux_flags);
+	if (r == -2) return r;                       /* not a runtime device node */
+	if (r < 0) TRACE("open ", Genode::Cstring(path), " -> ", r, " errno ", *errno_location());
+	else TRACE("open ", Genode::Cstring(path), " -> ", r);
+	return r;
 }

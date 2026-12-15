@@ -20,7 +20,8 @@
  *     ...                                         /vendor, /system, ...
  *
  * The attribute 'object_map: yes' of the config logs each object's load
- * address. 'shadow_call_stack: yes' runs a program built with Shadow Call
+ * address, 'trace_io: yes' each operation on a descriptor of the runtime
+ * (device nodes, pipes, eventfds, timerfds, epoll). 'shadow_call_stack: yes' runs a program built with Shadow Call
  * Stack (x18), e.g. shared_modem_platform of the stock Pixel build
  * (android_rt/runtime.h).
  */
@@ -255,6 +256,7 @@ struct Loader : Noncopyable
 			_property_service = config.has_sub_node("property_service");
 			_program = config.attribute_value("program", Path());
 			Android_rt::verbose(config.attribute_value("verbose", false));
+			Android_rt::trace_io(config.attribute_value("trace_io", false));
 			Android_rt::log_level(_log_level(config));
 			_object_map = config.attribute_value("object_map", false);
 			Android_rt::shadow_call_stack(config.attribute_value("shadow_call_stack", false));

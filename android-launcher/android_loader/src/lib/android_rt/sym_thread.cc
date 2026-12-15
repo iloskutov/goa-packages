@@ -29,6 +29,7 @@
 #include <errno.h>
 #include <pthread.h>
 #include <sched.h>
+#include <semaphore.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -52,9 +53,11 @@ namespace {
 	struct Bionic_mutex  { int32_t type_bits; int32_t rest[9];  };
 	struct Bionic_cond   { int32_t word;      int32_t rest[11]; };
 	struct Bionic_rwlock { int32_t word;      int32_t rest[13]; };
+	struct Bionic_sem    { uint32_t count;    int32_t rest[3];  };
 	static_assert(sizeof(Bionic_mutex)  == 40, "bionic pthread_mutex_t");
 	static_assert(sizeof(Bionic_cond)   == 48, "bionic pthread_cond_t");
 	static_assert(sizeof(Bionic_rwlock) == 56, "bionic pthread_rwlock_t");
+	static_assert(sizeof(Bionic_sem)    == 16, "bionic sem_t");
 
 	/* slot for the Genode object: first 8-byte aligned address after word 0 */
 	void *&slot(void *obj)
@@ -410,6 +413,32 @@ extern "C" {
 
 	int art_sched_yield() { return sched_yield(); }
 
+	/* priorities are Genode's affair: accepted, without effect */
+	int art_pthread_setschedparam(long, int, int const *) { return 0; }
+
+	/*
+	 * semaphores (libusf): the Genode libc's sem_t, a pointer, in the slot
+	 * of bionic's sem_t, created by sem_init
+	 */
+	static sem_t *genode_sem(Bionic_sem *s) { return (sem_t *)&slot(s); }
+
+	int art_sem_init(Bionic_sem *s, int, unsigned value)
+	{
+		return sem_init(genode_sem(s), 0, value) ? (set_errno_from_libc(), -1) : 0;
+	}
+
+	int art_sem_destroy(Bionic_sem *s) { return sem_destroy(genode_sem(s)); }
+
+	int art_sem_post(Bionic_sem *s)
+	{
+		return sem_post(genode_sem(s)) ? (set_errno_from_libc(), -1) : 0;
+	}
+
+	int art_sem_wait(Bionic_sem *s)
+	{
+		return sem_wait(genode_sem(s)) ? (set_errno_from_libc(), -1) : 0;
+	}
+
 	/*
 	 * thread_local destructors (libc++): run at exit for the main thread;
 	 * other threads' objects are small and live as long as the process
@@ -488,6 +517,11 @@ static Export const exports[] = {
 	{ "pthread_getspecific",        (void *)art_pthread_getspecific },
 	{ "pthread_setspecific",        (void *)art_pthread_setspecific },
 	{ "sched_yield",                (void *)art_sched_yield },
+	{ "pthread_setschedparam",      (void *)art_pthread_setschedparam },
+	{ "sem_init",                   (void *)art_sem_init },
+	{ "sem_destroy",                (void *)art_sem_destroy },
+	{ "sem_post",                   (void *)art_sem_post },
+	{ "sem_wait",                   (void *)art_sem_wait },
 	{ "__cxa_thread_atexit_impl",   (void *)art___cxa_thread_atexit_impl },
 };
 

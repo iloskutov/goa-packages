@@ -97,6 +97,21 @@ namespace Android_rt {
 	int dev_eventfd(unsigned initval, int flags);
 
 	/**
+	 * timerfd on the monotonic clock, at millisecond granularity
+	 *
+	 * A timer expires 'value_ms' from now (0 disarms), then every
+	 * 'interval_ms' (0: once). 'value_ms' -1 only reads the old setting.
+	 */
+	int  dev_timerfd(int flags);
+	int  dev_timer_set(int fd, long value_ms, long interval_ms,
+	                   long &old_value_ms, long &old_interval_ms);
+
+	/**
+	 * ms until the next expiry of an armed timerfd, or -1
+	 */
+	long dev_timer_left_ms(int fd);
+
+	/**
 	 * pipe2(): out[0] read end, out[1] write end (flags: Linux O_NONBLOCK)
 	 */
 	int dev_pipe(int out[2], int flags);

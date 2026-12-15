@@ -182,6 +182,12 @@ namespace Android_rt {
 	void verbose(bool);
 
 	/**
+	 * Log every operation on a runtime descriptor (config trace_io="yes")
+	 */
+	void trace_io(bool);
+	bool tracing_io();
+
+	/**
 	 * Lowest Android log priority written to the Genode log (config
 	 * log_level="verbose|debug|info|warn|error", default: all)
 	 *

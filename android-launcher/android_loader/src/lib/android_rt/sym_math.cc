@@ -36,6 +36,8 @@ static Export const exports[] = {
 	{ "powf",     (void *)static_cast<float  (*)(float,  float)> (::powf) },
 	{ "fmod",     (void *)static_cast<double (*)(double, double)>(::fmod) },
 	{ "fmodf",    (void *)static_cast<float  (*)(float,  float)> (::fmodf) },
+	{ "remainderf", (void *)static_cast<float (*)(float, float)>(::remainderf) },
+	{ "log1pf",   (void *)static_cast<float  (*)(float)>       (::log1pf) },
 	{ "modf",     (void *)static_cast<double (*)(double, double *)>(::modf) },
 	{ "frexp",    (void *)static_cast<double (*)(double, int *)>(::frexp) },
 	{ "frexpf",   (void *)static_cast<float  (*)(float,  int *)>(::frexpf) },

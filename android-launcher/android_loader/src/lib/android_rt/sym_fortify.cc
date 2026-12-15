@@ -103,6 +103,13 @@ extern "C" {
 	ssize_t art___read_chk(int fd, void *b, size_t n, size_t bn)
 	{ check_size("read", n, bn); return art_read(fd, b, n); }
 
+	struct pollfd;
+	int art_poll(pollfd *, unsigned long, int);
+
+	/* the pollfd array of 8 bytes each must fit its object */
+	int art___poll_chk(pollfd *p, unsigned long n, int timeout, size_t pn)
+	{ check_size("poll", n * 8, pn); return art_poll(p, n, timeout); }
+
 	ssize_t art___write_chk(int fd, void const *b, size_t n, size_t bn)
 	{ check_size("write", n, bn); return art_write(fd, b, n); }
 
@@ -289,7 +296,7 @@ static Export const exports[] = {
 	ART(__strcpy_chk), ART(__strcat_chk), ART(__strncat_chk), ART(__strncpy_chk),
 	ART(__strncpy_chk2), ART(__strlcpy_chk), ART(__strlcat_chk), ART(__assert), ART(__assert2),
 	ART(android_get_device_api_level), ART(__strchr_chk), ART(__strrchr_chk),
-	ART(__vsnprintf_chk), ART(__vsprintf_chk), ART(__read_chk), ART(__write_chk),
+	ART(__vsnprintf_chk), ART(__vsprintf_chk), ART(__read_chk), ART(__write_chk), ART(__poll_chk),
 	ART(__pread_chk), ART(__pwrite_chk), ART(__fwrite_chk), ART(__fread_chk), ART(__umask_chk),
 	ART(__openat_2), ART(__FD_SET_chk), ART(__FD_ISSET_chk), ART(__FD_CLR_chk),
 	ART(strerror), ART(strerror_r), ART(__gnu_strerror_r), ART(getprogname),
