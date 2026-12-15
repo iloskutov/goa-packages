@@ -78,11 +78,13 @@ extern "C" {
 
 	binder_status_t AParcel_writeInt32(AParcel *, int32_t);
 	binder_status_t AParcel_writeInt64(AParcel *, int64_t);
+	binder_status_t AParcel_writeFloat(AParcel *, float);
 	binder_status_t AParcel_writeBool(AParcel *, bool);
 	binder_status_t AParcel_writeByte(AParcel *, int8_t);
 	binder_status_t AParcel_writeChar(AParcel *, char16_t);
 	binder_status_t AParcel_readInt32(AParcel const *, int32_t *);
 	binder_status_t AParcel_readInt64(AParcel const *, int64_t *);
+	binder_status_t AParcel_readFloat(AParcel const *, float *);
 	binder_status_t AParcel_readBool(AParcel const *, bool *);
 	binder_status_t AParcel_readByte(AParcel const *, int8_t *);
 	binder_status_t AParcel_readChar(AParcel const *, char16_t *);

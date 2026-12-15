@@ -4,6 +4,7 @@ AParcel_readBool T
 AParcel_readByte T
 AParcel_readByteArray T
 AParcel_readChar T
+AParcel_readFloat T
 AParcel_readInt32 T
 AParcel_readInt32Array T
 AParcel_readInt64 T
@@ -17,6 +18,7 @@ AParcel_writeBool T
 AParcel_writeByte T
 AParcel_writeByteArray T
 AParcel_writeChar T
+AParcel_writeFloat T
 AParcel_writeInt32 T
 AParcel_writeInt32Array T
 AParcel_writeInt64 T

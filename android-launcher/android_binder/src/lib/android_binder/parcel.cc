@@ -189,12 +189,14 @@ extern "C" {
 
 	binder_status_t AParcel_writeInt32(AParcel *p, int32_t v) { return put(p, &v, 4); }
 	binder_status_t AParcel_writeInt64(AParcel *p, int64_t v) { return put(p, &v, 8); }
+	binder_status_t AParcel_writeFloat(AParcel *p, float v)   { return put(p, &v, 4); }
 	binder_status_t AParcel_writeBool (AParcel *p, bool v)    { return AParcel_writeInt32(p, v ? 1 : 0); }
 	binder_status_t AParcel_writeByte (AParcel *p, int8_t v)  { return AParcel_writeInt32(p, v); }
 	binder_status_t AParcel_writeChar (AParcel *p, char16_t v){ return AParcel_writeInt32(p, int32_t(v)); }
 
 	binder_status_t AParcel_readInt32(AParcel const *p, int32_t *v) { return get(p, v, 4); }
 	binder_status_t AParcel_readInt64(AParcel const *p, int64_t *v) { return get(p, v, 8); }
+	binder_status_t AParcel_readFloat(AParcel const *p, float *v)   { return get(p, v, 4); }
 
 	binder_status_t AParcel_readBool(AParcel const *p, bool *v)
 	{
