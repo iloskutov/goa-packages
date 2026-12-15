@@ -165,7 +165,11 @@ extern "C" {
 	void *art_fopen(char const *path, char const *mode)
 	{
 		FILE *g = fopen(path, mode);
-		if (!g) { set_errno_from_libc(); return nullptr; }
+		if (!g) {
+			set_errno_from_libc();
+			Genode::warning("android_rt: fopen '", Genode::Cstring(path), "' mode '",
+			                Genode::Cstring(mode), "' failed, errno ", *errno_location());
+			return nullptr; }
 		Art_file *f = (Art_file *)calloc(1, sizeof(Art_file));
 		f->genode = g;
 		return f;

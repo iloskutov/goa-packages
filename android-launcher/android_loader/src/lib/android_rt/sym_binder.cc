@@ -1034,6 +1034,9 @@ extern "C" {
 	void *AIBinder_getUserData(AIBinder *b) { return b ? b->user : nullptr; }
 	bool  AIBinder_isRemote(AIBinder const *b) { return b && b->kind != LOCAL; }
 
+	/* the threads that serve a binder keep their Genode priority */
+	void AIBinder_setMinSchedulerPolicy(AIBinder *, int, int) { }
+
 	bool AIBinder_associateClass(AIBinder *b, AIBinder_Class const *clazz)
 	{
 		if (!b) return false;
@@ -1240,6 +1243,7 @@ static Export const exports[] = {
 	EXPORT(AIBinder_Class_setTransactionCodeToFunctionNameMap),
 	EXPORT(AIBinder_new), EXPORT(AIBinder_incStrong), EXPORT(AIBinder_decStrong),
 	EXPORT(AIBinder_getClass), EXPORT(AIBinder_getUserData), EXPORT(AIBinder_isRemote),
+	EXPORT(AIBinder_setMinSchedulerPolicy),
 	EXPORT(AIBinder_associateClass), EXPORT(AIBinder_markVintfStability), EXPORT(AIBinder_dump),
 	EXPORT(AIBinder_prepareTransaction), EXPORT(AIBinder_transact),
 	EXPORT(AIBinder_Weak_new), EXPORT(AIBinder_Weak_promote), EXPORT(AIBinder_Weak_delete),

@@ -142,6 +142,9 @@ extern "C" {
 		int const dev = dev_open(path, flags);
 		if (dev != -2) return dev;
 		int const fd = check(open(path, genode_open_flags(flags), mode));
+		if (fd < 0)
+			Genode::warning("android_rt: open '", Genode::Cstring(path), "' flags ",
+			                Genode::Hex(flags), " failed, errno ", *errno_location());
 		if (fd >= 0 && fd < MAX_FIFO_FDS) fifo_fd[fd] = fifo_path(path);
 		return fd;
 	}
@@ -576,7 +579,10 @@ extern "C" {
 	{
 		mode_t mode = 0;
 		if (flags & Linux::OPEN_CREAT) { va_list ap; va_start(ap, flags); mode = mode_t(va_arg(ap, int)); va_end(ap); }
-		if (dirfd != -100 && path[0] != '/') { set_errno(22); return -1; }
+		if (dirfd != -100 && path[0] != '/') {
+			Genode::warning("android_rt: openat '", Genode::Cstring(path),
+			                "' relative to fd ", dirfd, " unsupported");
+			set_errno(22); return -1; }
 		return art_open(path, flags, mode);
 	}
 

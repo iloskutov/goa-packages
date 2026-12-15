@@ -213,6 +213,8 @@ void Android_rt::exit_program(int status)
 		exiting = true;
 	}
 	if (first) {
+		Genode::log("android_rt: exit(", status, ")");
+
 		/* a handler may register another one: pop one at a time */
 		for (;;) {
 			Atexit a { };
@@ -235,6 +237,7 @@ void Android_rt::exit_program(int status)
 					if (arr[k] && arr[k] != (void (*)())-1) scs_call(arr[k]);
 			}
 		}
+		Genode::log("android_rt: exit handlers done");
 	}
 	flush_stdio();
 	::exit(status);
