@@ -10,8 +10,11 @@
  *
  * With '+ sensor_hal' in the config, it is a client of the sensor HAL
  * (android.hardware.sensors.ISensors/default): it logs the HAL's sensors,
- * hands the HAL its event queue, activates the accelerometer and logs its
- * events.
+ * hands the HAL its event queue, activates the accelerometer and reports
+ * its latest value as report 'motion' (the channel of the same name):
+ *
+ *   motion
+ *   + accelerometer | x: -0.15 | y: 0.31 | z: 9.70      m/s^2
  *
  * The event queue and the wake-lock queue are fast message queues (FMQ)
  * of libfmq in dataspaces of their own, passed as file descriptors. The
@@ -25,11 +28,14 @@
 
 #include <base/attached_ram_dataspace.h>
 #include <base/attached_rom_dataspace.h>
+#include <os/reporter.h>
 #include <base/heap.h>
 #include <base/session_object.h>
 #include <libc/component.h>
 #include <root/component.h>
 #include <timer_session/connection.h>
+
+#include <stdio.h>
 
 #include <android_binder/client.h>
 #include <android_binder/parcel.h>
@@ -288,6 +294,19 @@ struct Sensor_manager::Sensor_hal
 
 	Callback _callback { };
 
+	Expanding_reporter _motion { _env, "motion", "motion" };
+
+	using Value = String<16>;
+
+	Value _reported[3] { };   /* the values of the last report */
+
+	static Value _fmt(float v)
+	{
+		char buf[16];
+		snprintf(buf, sizeof(buf), "%.2f", double(v));
+		return Value(Cstring(buf));
+	}
+
 	int32_t _accel = -1;            /* handle of the accelerometer */
 	bool    _polling = false;
 
@@ -398,8 +417,21 @@ struct Sensor_manager::Sensor_hal
 		}
 		_events.read_ptr(r);
 
-		/* the latest event every 2 s */
-		if (got && _polls++ % 20 == 0)
+		if (!got) return;
+
+		/* a report on a change, in steps of 0.01 m/s^2 */
+		Value const now[3] { _fmt(v[0]), _fmt(v[1]), _fmt(v[2]) };
+		if (now[0] != _reported[0] || now[1] != _reported[1] || now[2] != _reported[2]) {
+			_motion.generate([&] (Generator &g) {
+				g.node("accelerometer", [&] {
+					g.attribute("x", now[0]);
+					g.attribute("y", now[1]);
+					g.attribute("z", now[2]); }); });
+			for (unsigned i = 0; i < 3; i++) _reported[i] = now[i];
+		}
+
+		/* the latest event every 10 s */
+		if (_polls++ % 100 == 0)
 			log("accelerometer: x ", v[0], " y ", v[1], " z ", v[2], " m/s^2 (",
 			    _accel_events, " events)");
 	}
