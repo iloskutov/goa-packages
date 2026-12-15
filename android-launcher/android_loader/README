@@ -50,7 +50,9 @@ return after the server confirmed again that data is there:
 
 A device node below a 'chardev' prefix is a character device for stat and
 access as well, as programs check before they open it (libusf of the
-sensor HAL waits for its channel nodes so).
+sensor HAL waits for its channel nodes so). fopen of such a node gives a
+read-only stream, for a sysfs file a driver serves as node (libusf reads
+aoc_clock_and_kernel_boottime of 'pixel_aoc' so).
 
 The attribute 'trace_io: yes' of the config logs every operation on a
 descriptor of the runtime: device nodes, pipes, eventfds, timerfds, and

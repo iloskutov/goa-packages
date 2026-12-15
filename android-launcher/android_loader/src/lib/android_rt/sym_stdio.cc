@@ -14,6 +14,8 @@
  */
 
 #include <android_rt/runtime.h>
+#include <android_rt/chardev.h>
+#include <android_rt/dev.h>
 #include <base/log.h>
 #include <base/mutex.h>
 #include <util/string.h>
@@ -162,11 +164,39 @@ extern "C" {
 		return fflush(genode_file(f));
 	}
 
+	/*
+	 * A chardev node as stream, read-only: the sysfs attributes a driver
+	 * serves as nodes (e.g. aoc_clock_and_kernel_boottime of pixel_aoc)
+	 */
+	static int chardev_stream_read(void *cookie, char *buf, int n)
+	{
+		return int(dev_read(int(long(cookie)), buf, size_t(n)));
+	}
+
+	static int chardev_stream_close(void *cookie)
+	{
+		return dev_close(int(long(cookie)));
+	}
+
+	static FILE *chardev_fopen(char const *path, char const *mode)
+	{
+		if (mode[0] != 'r' || strchr(mode, '+')) {
+			set_errno(13);   /* EACCES */
+			return nullptr;
+		}
+		int const fd = dev_open(path, 0);   /* O_RDONLY */
+		if (fd < 0) return nullptr;
+		FILE *g = funopen((void *)long(fd), chardev_stream_read, nullptr, nullptr,
+		                  chardev_stream_close);
+		if (!g) { dev_close(fd); set_errno(12); }   /* ENOMEM */
+		return g;
+	}
+
 	void *art_fopen(char const *path, char const *mode)
 	{
-		FILE *g = fopen(path, mode);
+		FILE *g = is_chardev_path(path) ? chardev_fopen(path, mode) : fopen(path, mode);
 		if (!g) {
-			set_errno_from_libc();
+			if (!is_chardev_path(path)) set_errno_from_libc();
 			Genode::warning("android_rt: fopen '", Genode::Cstring(path), "' mode '",
 			                Genode::Cstring(mode), "' failed, errno ", *errno_location());
 			return nullptr; }
