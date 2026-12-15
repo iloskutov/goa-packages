@@ -59,6 +59,13 @@ message and never answers: a connect to it succeeds, where it fails with
 ENOENT for other paths. It stops a client that would retry forever, as the
 CHRE client of the sensor HAL on /dev/socket/chre without a CHRE daemon.
 
+A file descriptor in a binder request is shared memory: the client hands
+the dataspace to the Android_binder session, the server gets a descriptor
+of it, which mmap attaches and dup shares. The fast message queues (FMQ)
+of the sensor HAL come so. futex(2) is served within the program, for
+the event flags of the queues: a wait on a word that another component
+changes ends by its timeout.
+
 The attribute 'trace_io: yes' of the config logs every operation on a
 descriptor of the runtime: device nodes, pipes, eventfds, timerfds, and
 epoll sets, and every open of a VFS file.

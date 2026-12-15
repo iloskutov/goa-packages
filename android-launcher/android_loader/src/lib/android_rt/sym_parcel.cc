@@ -37,6 +37,7 @@ static Export const exports[] = {
 	EXPORT(AParcel_writeParcelableArray), EXPORT(AParcel_readParcelableArray),
 	EXPORT(AParcel_writeStatusHeader), EXPORT(AParcel_readStatusHeader),
 	EXPORT(AParcel_writeStrongBinder), EXPORT(AParcel_readStrongBinder),
+	EXPORT(AParcel_writeParcelFileDescriptor), EXPORT(AParcel_readParcelFileDescriptor),
 };
 
 #undef EXPORT

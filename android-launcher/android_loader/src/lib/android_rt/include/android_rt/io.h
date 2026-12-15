@@ -20,6 +20,9 @@
 #include <base/env.h>
 #include <base/signal.h>
 
+#include <stdint.h>
+#include <time.h>
+
 namespace Android_rt {
 
 	/**
@@ -46,6 +49,12 @@ namespace Android_rt {
 	 * Monotonic milliseconds
 	 */
 	long io_now_ms();
+
+	/**
+	 * Linux futex(2) within this process: FUTEX_WAIT, FUTEX_WAKE and their
+	 * _BITSET forms, -1 with errno set on failure
+	 */
+	long futex(uint32_t *addr, int op, uint32_t val, ::timespec const *ts, uint32_t val3);
 
 	/**
 	 * Readiness signal of one chardev session

@@ -25,6 +25,19 @@ namespace {
 	pthread_cond_t  io_cond;
 	unsigned        generation;
 
+	/* futex: the waiters, each on the stack of its thread */
+	struct Futex_waiter
+	{
+		uint32_t const *addr;
+		uint32_t        bitset;
+		bool            woken;
+		Futex_waiter   *next;
+	};
+
+	pthread_mutex_t futex_mutex;
+	pthread_cond_t  futex_cond;
+	Futex_waiter   *futex_waiters;
+
 	Genode::Constructible<Genode::Signal_receiver> receiver;
 
 	void *io_thread(void *)
@@ -49,6 +62,8 @@ void Android_rt::init_genode(Genode::Env &e)
 	pthread_condattr_init(&attr);
 	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
 	pthread_cond_init(&io_cond, &attr);
+	pthread_mutex_init(&futex_mutex, nullptr);
+	pthread_cond_init(&futex_cond, &attr);
 	pthread_condattr_destroy(&attr);
 
 	receiver.construct();
@@ -107,6 +122,88 @@ bool Android_rt::io_wait(unsigned seen, int timeout_ms)
 	bool const changed = io_generation() != seen;
 	pthread_mutex_unlock(&io_mutex);
 	return changed;
+}
+
+
+/*
+ * Linux futex within this process (FUTEX_WAIT/WAKE, their _BITSET forms):
+ * EventFlag of libfmq waits on a word in shared memory, which only threads
+ * of this process wake. A wait on a word that another component changes
+ * ends by its timeout.
+ */
+long Android_rt::futex(uint32_t *addr, int op, uint32_t val, timespec const *ts, uint32_t val3)
+{
+	enum { WAIT = 0, WAKE = 1, WAIT_BITSET = 9, WAKE_BITSET = 10,
+	       CLOCK_REALTIME_FLAG = 256, CMD_MASK = 127,
+	       E_AGAIN = 11, E_INVAL = 22, E_TIMEDOUT = 110, E_NOSYS = 38 };
+
+	int const cmd = op & CMD_MASK;
+
+	if (cmd == WAKE || cmd == WAKE_BITSET) {
+		uint32_t const bitset = cmd == WAKE ? ~0u : val3;
+		if (!bitset) { set_errno(E_INVAL); return -1; }
+		long n = 0;
+		pthread_mutex_lock(&futex_mutex);
+		for (Futex_waiter *w = futex_waiters; w && n < long(val); w = w->next)
+			if (w->addr == addr && !w->woken && (w->bitset & bitset)) { w->woken = true; n++; }
+		if (n) pthread_cond_broadcast(&futex_cond);
+		pthread_mutex_unlock(&futex_mutex);
+		return n;
+	}
+
+	if (cmd != WAIT && cmd != WAIT_BITSET) {
+		Genode::warning("android_rt: futex op ", op, " not supported");
+		set_errno(E_NOSYS);
+		return -1;
+	}
+
+	uint32_t const bitset = cmd == WAIT ? ~0u : val3;
+	if (!bitset) { set_errno(E_INVAL); return -1; }
+
+	/* the deadline on CLOCK_MONOTONIC: WAIT relative, WAIT_BITSET absolute */
+	timespec deadline { };
+	if (ts) {
+		if (cmd == WAIT) {
+			clock_gettime(CLOCK_MONOTONIC, &deadline);
+			deadline.tv_sec  += ts->tv_sec;
+			deadline.tv_nsec += ts->tv_nsec;
+		} else if (op & CLOCK_REALTIME_FLAG) {
+			timespec mono { }, real { };
+			clock_gettime(CLOCK_MONOTONIC, &mono);
+			clock_gettime(CLOCK_REALTIME,  &real);
+			deadline.tv_sec  = mono.tv_sec  + (ts->tv_sec  - real.tv_sec);
+			deadline.tv_nsec = mono.tv_nsec + (ts->tv_nsec - real.tv_nsec);
+		} else {
+			deadline = *ts;
+		}
+		while (deadline.tv_nsec >= 1000000000) { deadline.tv_sec++; deadline.tv_nsec -= 1000000000; }
+		while (deadline.tv_nsec < 0)           { deadline.tv_sec--; deadline.tv_nsec += 1000000000; }
+	}
+
+	pthread_mutex_lock(&futex_mutex);
+
+	if (__atomic_load_n(addr, __ATOMIC_SEQ_CST) != val) {
+		pthread_mutex_unlock(&futex_mutex);
+		set_errno(E_AGAIN);
+		return -1;
+	}
+
+	Futex_waiter w { addr, bitset, false, futex_waiters };
+	futex_waiters = &w;
+
+	int r = 0;
+	while (!w.woken && r == 0)
+		r = ts ? pthread_cond_timedwait(&futex_cond, &futex_mutex, &deadline)
+		       : pthread_cond_wait(&futex_cond, &futex_mutex);
+
+	for (Futex_waiter **p = &futex_waiters; *p; p = &(*p)->next)
+		if (*p == &w) { *p = w.next; break; }
+
+	pthread_mutex_unlock(&futex_mutex);
+
+	if (w.woken) return 0;
+	set_errno(E_TIMEDOUT);
+	return -1;
 }
 
 

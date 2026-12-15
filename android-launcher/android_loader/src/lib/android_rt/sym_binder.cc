@@ -34,6 +34,7 @@
  */
 
 #include <android_rt/runtime.h>
+#include <android_rt/dev.h>
 #include <android_rt/io.h>
 #include <android_binder_session/android_binder_session.h>
 #include <android_binder_session/connection.h>
@@ -247,6 +248,9 @@ namespace {
 		}
 
 		binder_status_t read(AParcel const *p, AIBinder **out) override;
+
+		/* a file descriptor of a request: the session's dataspace of its slot */
+		binder_status_t read_fd(AParcel const *p, int *fd) override;
 	};
 
 
@@ -270,6 +274,9 @@ namespace {
 			Mutex                       _ring_mutex { };
 			Signal_context_capability   _cb_sigh { };
 			Server_codec                _codec { *this };
+
+			/* dataspaces of the requests' file descriptors (fd_dataspace) */
+			Dataspace_capability _fd_ds[MAX_FDS] { };
 
 			enum { MAX_PROXY = 64 };
 			unsigned  _proxy_id[MAX_PROXY] { };
@@ -303,6 +310,18 @@ namespace {
 				/* 'push_callback' reads the capability on a vendor thread */
 				Mutex::Guard guard(_ring_mutex);
 				_cb_sigh = sigh;
+			}
+
+			/* set by the client before its request, read by the dispatcher */
+			void fd_dataspace(unsigned slot, Dataspace_capability ds) override
+			{
+				if (slot < MAX_FDS) _fd_ds[slot] = ds;
+				else warning("android_rt: binder fd slot ", slot, " out of range");
+			}
+
+			Dataspace_capability fd_ds(unsigned slot) const
+			{
+				return slot < MAX_FDS ? _fd_ds[slot] : Dataspace_capability();
 			}
 
 			/**
@@ -385,6 +404,23 @@ namespace {
 		if (r != STATUS_OK) return r;
 		*out = (kind == 0) ? nullptr : sc.cb_proxy(unsigned(id));
 		return STATUS_OK;
+	}
+
+
+	binder_status_t Server_codec::read_fd(AParcel const *p, int *fd)
+	{
+		int32_t slot = -1;
+		binder_status_t const r = AParcel_readInt32(p, &slot);
+		*fd = -1;
+		if (r != STATUS_OK || slot < 0) return r;
+
+		Dataspace_capability const ds = sc.fd_ds(unsigned(slot));
+		if (!ds.valid()) {
+			warning("android_rt: binder request names fd slot ", slot, " without a dataspace");
+			return STATUS_BAD_VALUE;
+		}
+		*fd = Android_rt::dev_shmem(ds);
+		return *fd < 0 ? STATUS_NO_MEMORY : STATUS_OK;
 	}
 
 

@@ -585,7 +585,10 @@ extern "C" {
 		if (!len || size < len) { set_errno(22); return (void *)-1; }           /* EINVAL */
 
 		bool const file = !(flags & 0x20);
-		if (file && is_dev_fd(fd)) { set_errno(19); return (void *)-1; }        /* ENODEV */
+		if (file && is_dev_fd(fd)) {            /* shared memory, else ENODEV */
+			void *p = dev_shmem_map(fd, len, long(off));
+			return p ? p : (void *)-1;
+		}
 		if (file && (flags & 1) && (prot & 2)) {
 			Genode::warning("android_rt: writeable MAP_SHARED of fd ", fd, " unsupported");
 			set_errno(19);                                                     /* ENODEV */
@@ -611,6 +614,7 @@ extern "C" {
 
 	int art_munmap(void *p, size_t len)
 	{
+		if (dev_shmem_unmap(p)) return 0;
 		if (forget_mapping(p, page_round(len))) { free(p); return 0; }
 		Genode::warning("android_rt: munmap(", p, ", ", len, ") is not a whole mapping -- kept");
 		return 0;
@@ -663,7 +667,7 @@ extern "C" {
 
 	int art_dup(int fd)
 	{
-		if (is_dev_fd(fd)) { set_errno(22); return -1; }
+		if (is_dev_fd(fd)) return dev_dup(fd);
 		return check(dup(fd));
 	}
 	int     art_access(char const *p, int m)           { return is_chardev_path(p) ? 0 : check(access(p, m)); }
@@ -849,8 +853,20 @@ extern "C" {
 
 	long art_syscall(long number, ...)
 	{
-		enum { SYS_gettid = 178 };
+		enum { SYS_futex = 98, SYS_gettid = 178 };
 		if (number == SYS_gettid) return art_gettid();
+		if (number == SYS_futex) {
+			va_list ap;
+			va_start(ap, number);
+			uint32_t       *addr = va_arg(ap, uint32_t *);
+			int       const op   = va_arg(ap, int);
+			uint32_t  const val  = va_arg(ap, uint32_t);
+			timespec const *ts   = va_arg(ap, timespec const *);
+			(void)va_arg(ap, uint32_t *);   /* uaddr2 */
+			uint32_t  const val3 = va_arg(ap, uint32_t);
+			va_end(ap);
+			return futex(addr, op, val, ts, val3);
+		}
 
 		Genode::warning("android_rt: syscall(", number, ") not supported");
 		set_errno(38);                          /* ENOSYS */

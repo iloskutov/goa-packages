@@ -15,6 +15,8 @@
 #ifndef _ANDROID_RT__DEV_H_
 #define _ANDROID_RT__DEV_H_
 
+#include <dataspace/capability.h>
+
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
@@ -36,6 +38,28 @@ namespace Android_rt {
 	int dev_open(char const *path, int linux_flags);
 
 	inline bool is_dev_fd(int fd) { return fd >= DEV_FD_BASE; }
+
+	/**
+	 * Shared memory as descriptor: a dataspace that a binder client passed
+	 * with a request (ParcelFileDescriptor), e.g. the queues of an FMQ
+	 */
+	int dev_shmem(Genode::Dataspace_capability);
+
+	/**
+	 * mmap of a shared-memory descriptor: 'len' bytes from the page-aligned
+	 * offset 'off', nullptr with errno set if it fails
+	 */
+	void *dev_shmem_map(int fd, size_t len, long off);
+
+	/**
+	 * munmap: false if 'p' is no mapping of 'dev_shmem_map'
+	 */
+	bool dev_shmem_unmap(void *p);
+
+	/**
+	 * dup of a shared-memory descriptor, the other kinds fail with EINVAL
+	 */
+	int dev_dup(int fd);
 
 	ssize_t dev_read (int fd, void *buf, size_t n);
 	ssize_t dev_write(int fd, void const *buf, size_t n);

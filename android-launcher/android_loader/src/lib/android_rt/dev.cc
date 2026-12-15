@@ -56,7 +56,8 @@ namespace {
 	{
 		enum Kind { FREE, LOG, EVENTFD, EPOLL, PIPE_R, PIPE_W,
 		            CHARDEV,      /* Android_chardev session */
-		            TIMERFD
+		            TIMERFD,
+		            SHMEM         /* dataspace of a binder request ('shmem_ds') */
 		} kind;
 		char line[LINE_MAX];      /* LOG: pending partial line */
 		unsigned line_len;
@@ -75,6 +76,13 @@ namespace {
 	Genode::Mutex mutex;
 	Dev_fd        fds[MAX_DEV_FDS];
 	Pipe          pipes[MAX_PIPES];
+
+	/* SHMEM: kept apart from 'fds', whose slots are cleared with memset */
+	Genode::Dataspace_capability shmem_ds[MAX_DEV_FDS];
+
+	/* the mappings of SHMEM descriptors, for munmap */
+	enum { MAX_SHMEM_MAPS = 32 };
+	void *shmem_maps[MAX_SHMEM_MAPS];
 
 	Dev_fd *lookup(int fd)
 	{
@@ -156,6 +164,76 @@ long Android_rt::dev_timer_left_ms(int fd)
 	if (!d || d->kind != Dev_fd::TIMERFD || !d->armed) return -1;
 	long const left = d->deadline - io_now_ms();
 	return left > 0 ? left : 0;
+}
+
+
+/*
+ * Shared memory: a mapping stays valid after the descriptor is closed, as
+ * on Linux, until munmap detaches it
+ */
+int Android_rt::dev_shmem(Genode::Dataspace_capability ds)
+{
+	Genode::Mutex::Guard guard(mutex);
+	int const fd = alloc_fd_locked(Dev_fd::SHMEM);
+	if (fd >= 0) shmem_ds[fd - DEV_FD_BASE] = ds;
+	TRACE("shmem -> ", fd);
+	return fd;
+}
+
+
+int Android_rt::dev_dup(int fd)
+{
+	Genode::Mutex::Guard guard(mutex);
+	Dev_fd *d = lookup(fd);
+	if (!d || d->kind != Dev_fd::SHMEM) { set_errno(22); return -1; }   /* EINVAL */
+	int const copy = alloc_fd_locked(Dev_fd::SHMEM);
+	if (copy >= 0) shmem_ds[copy - DEV_FD_BASE] = shmem_ds[fd - DEV_FD_BASE];
+	TRACE("dup ", fd, " -> ", copy);
+	return copy;
+}
+
+
+void *Android_rt::dev_shmem_map(int fd, size_t len, long off)
+{
+	Genode::Dataspace_capability ds { };
+	{
+		Genode::Mutex::Guard guard(mutex);
+		Dev_fd *d = lookup(fd);
+		if (!d || d->kind != Dev_fd::SHMEM) { set_errno(19); return nullptr; }   /* ENODEV */
+		ds = shmem_ds[fd - DEV_FD_BASE];
+	}
+	if (off < 0 || (off & 0xfff)) { set_errno(22); return nullptr; }
+
+	void *p = env().rm().attach(ds, {
+		.size = (len + 0xfff) & ~size_t(0xfff), .offset = Genode::addr_t(off),
+		.use_at = false, .at = 0, .executable = false, .writeable = true
+	}).convert<void *>(
+		[&] (Genode::Env::Local_rm::Attachment &a) { a.deallocate = false; return a.ptr; },
+		[&] (Genode::Region_map::Attach_error) { return nullptr; });
+
+	if (!p) { set_errno(22); return nullptr; }   /* beyond the dataspace */
+
+	Genode::Mutex::Guard guard(mutex);
+	for (void *&m : shmem_maps)
+		if (!m) { m = p; TRACE("shmem map ", fd, " +", off, " -> ", p); return p; }
+
+	env().rm().detach(Genode::addr_t(p));
+	set_errno(12);                                                       /* ENOMEM */
+	return nullptr;
+}
+
+
+bool Android_rt::dev_shmem_unmap(void *p)
+{
+	{
+		Genode::Mutex::Guard guard(mutex);
+		bool found = false;
+		for (void *&m : shmem_maps)
+			if (m == p) { m = nullptr; found = true; break; }
+		if (!found) return false;
+	}
+	env().rm().detach(Genode::addr_t(p));
+	return true;
 }
 
 
@@ -691,6 +769,7 @@ static int _dev_close(int fd)
 			d->closing = true;
 		} else {
 			if (d->kind == Dev_fd::CHARDEV) doomed = d->chardev;
+			if (d->kind == Dev_fd::SHMEM)   shmem_ds[fd - DEV_FD_BASE] = { };
 			d->chardev = nullptr;
 			d->kind = Dev_fd::FREE;
 		}
