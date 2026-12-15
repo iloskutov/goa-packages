@@ -127,6 +127,15 @@ class Android_binder::Client_conn : Genode::Noncopyable
 		                         binder_status_t *status = nullptr);
 
 		/**
+		 * Dataspace of file descriptor 'slot' of the next requests, which
+		 * the request parcel refers to as int32 'slot'
+		 * (Android_binder_session::Session::fd_dataspace)
+		 *
+		 * \return false if not connected or the RPC failed
+		 */
+		bool fd_dataspace(unsigned slot, Genode::Dataspace_capability);
+
+		/**
 		 * Register a local object, its id is what the codec writes as {1, id}
 		 *
 		 * \return 1-based id, -1 if the table is full (Client_core::MAX_CB)

@@ -404,4 +404,31 @@ extern "C" {
 		}
 		return p->codec->read(p, b);
 	}
+
+	binder_status_t AParcel_writeParcelFileDescriptor(AParcel *p, int fd)
+	{
+		return p->codec ? p->codec->write_fd(p, fd)
+		                : Android_binder::Binder_codec::write_none_fd(p, fd);
+	}
+
+	binder_status_t AParcel_readParcelFileDescriptor(AParcel const *p, int *fd)
+	{
+		return p->codec ? p->codec->read_fd(p, fd)
+		                : Android_binder::Binder_codec::read_none_fd(p, fd);
+	}
+}
+
+
+binder_status_t Android_binder::Binder_codec::write_none_fd(AParcel *p, int fd)
+{
+	return fd < 0 ? AParcel_writeInt32(p, -1) : STATUS_INVALID_OPERATION;
+}
+
+
+binder_status_t Android_binder::Binder_codec::read_none_fd(AParcel const *p, int *fd)
+{
+	int32_t slot = -1;
+	binder_status_t const r = AParcel_readInt32(p, &slot);
+	*fd = -1;
+	return r == STATUS_OK && slot >= 0 ? STATUS_INVALID_OPERATION : r;
 }

@@ -164,3 +164,15 @@ void Client_conn::callback_sigh(Genode::Signal_context_capability sigh)
 	_sigh = sigh;
 	_install_sigh();
 }
+
+
+bool Client_conn::fd_dataspace(unsigned slot, Genode::Dataspace_capability ds)
+{
+	Genode::Mutex::Guard guard(_txn_mutex);
+
+	if (!_connected) return false;
+
+	try { _conn->client().fd_dataspace(slot, ds); }
+	catch (Genode::Ipc_error) { _disconnect("fd_dataspace RPC failed"); return false; }
+	return true;
+}

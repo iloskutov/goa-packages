@@ -12,6 +12,11 @@
  *
  * Handle 0 is the instance's root object. Binder objects the client passes
  * to the server are addressed by the client's ids in callback entries.
+ *
+ * A file descriptor in a request (ParcelFileDescriptor) is shared memory,
+ * e.g. the queues of a fast message queue (FMQ): the client hands the
+ * dataspace to the session with 'fd_dataspace' before the transaction, the
+ * parcel holds the int32 slot (-1: none).
  */
 
 /*
@@ -33,7 +38,7 @@ struct Android_binder_session::Session : Genode::Session
 {
 	static const char *service_name() { return "Android_binder"; }
 
-	enum { CAP_QUOTA = 6,
+	enum { CAP_QUOTA = 6, MAX_FDS = 4,
 	       TXN_SIZE  = 64*1024,
 	       RING_SIZE = 256*1024,
 	       RAM_QUOTA = TXN_SIZE + RING_SIZE + 16*1024 };
@@ -59,11 +64,17 @@ struct Android_binder_session::Session : Genode::Session
 	 */
 	virtual void callback_sigh(Genode::Signal_context_capability) = 0;
 
+	/**
+	 * Dataspace of file descriptor 'slot' (< MAX_FDS) of the next requests
+	 */
+	virtual void fd_dataspace(unsigned slot, Genode::Dataspace_capability) = 0;
+
 	GENODE_RPC(Rpc_dataspace, Genode::Dataspace_capability, dataspace);
 	GENODE_RPC(Rpc_transact, Transact_result, transact, uint32_t, uint32_t, uint32_t, uint32_t);
 	GENODE_RPC(Rpc_callback_sigh, void, callback_sigh, Genode::Signal_context_capability);
 
-	GENODE_RPC_INTERFACE(Rpc_dataspace, Rpc_transact, Rpc_callback_sigh);
+	GENODE_RPC(Rpc_fd_dataspace, void, fd_dataspace, unsigned, Genode::Dataspace_capability);
+	GENODE_RPC_INTERFACE(Rpc_dataspace, Rpc_transact, Rpc_callback_sigh, Rpc_fd_dataspace);
 };
 
 #endif /* _INCLUDE__ANDROID_BINDER_SESSION__ANDROID_BINDER_SESSION_H_ */

@@ -37,6 +37,9 @@ struct Android_binder_session::Session_client : Genode::Rpc_client<Session>
 
 	void callback_sigh(Genode::Signal_context_capability sigh) override {
 		call<Rpc_callback_sigh>(sigh); }
+
+	void fd_dataspace(unsigned slot, Genode::Dataspace_capability ds) override {
+		call<Rpc_fd_dataspace>(slot, ds); }
 };
 
 

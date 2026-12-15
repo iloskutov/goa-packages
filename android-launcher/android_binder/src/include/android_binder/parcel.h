@@ -104,6 +104,8 @@ extern "C" {
 	binder_status_t AParcel_writeStatusHeader(AParcel *, AStatus const *);
 	binder_status_t AParcel_readStatusHeader(AParcel const *, AStatus **);
 	binder_status_t AParcel_writeStrongBinder(AParcel *, AIBinder *);
+	binder_status_t AParcel_writeParcelFileDescriptor(AParcel *, int);
+	binder_status_t AParcel_readParcelFileDescriptor(AParcel const *, int *);
 	binder_status_t AParcel_readStrongBinder(AParcel const *, AIBinder **);
 }
 
@@ -136,6 +138,18 @@ namespace Android_binder {
 	{
 		virtual binder_status_t write(AParcel *, AIBinder *) = 0;
 		virtual binder_status_t read(AParcel const *, AIBinder **) = 0;
+
+		/*
+		 * A file descriptor: the int32 slot of a dataspace the session
+		 * carries (Android_binder_session::Session::fd_dataspace), -1 for
+		 * none. Without a codec of its own, only none is written and read.
+		 */
+		static binder_status_t write_none_fd(AParcel *, int fd);
+		static binder_status_t read_none_fd(AParcel const *, int *fd);
+
+		virtual binder_status_t write_fd(AParcel *p, int fd)       { return write_none_fd(p, fd); }
+		virtual binder_status_t read_fd(AParcel const *p, int *fd) { return read_none_fd(p, fd); }
+
 		virtual ~Binder_codec() { }
 	};
 
