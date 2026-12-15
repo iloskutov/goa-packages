@@ -59,7 +59,7 @@ struct Android_binder::Transport : Genode::Interface
 	 * area on the root object (handle 0); a two-way reply is written back to
 	 * the start of the area
 	 */
-	virtual Result transact(uint32_t code, bool oneway, uint32_t len) = 0;
+	virtual Result transact(uint32_t handle, uint32_t code, bool oneway, uint32_t len) = 0;
 };
 
 
@@ -149,7 +149,8 @@ class Android_binder::Client_core
 		 */
 		Transact_result transact(Transport &transport, uint8_t *txn, size_t txn_size,
 		                         uint32_t code, AParcel const &in, bool oneway,
-		                         AParcel *reply, binder_status_t &status);
+		                         AParcel *reply, binder_status_t &status,
+		                         uint32_t handle = 0);
 
 		/**
 		 * Pop ring entries and dispatch them to the registered callbacks

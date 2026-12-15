@@ -64,7 +64,7 @@ binder_status_t Client_core::Codec::read(AParcel const *p, AIBinder **out)
 Client_core::Transact_result
 Client_core::transact(Transport &transport, uint8_t *txn, size_t txn_size,
                       uint32_t code, AParcel const &in, bool oneway,
-                      AParcel *reply, binder_status_t &status)
+                      AParcel *reply, binder_status_t &status, uint32_t handle)
 {
 	size_t const len = parcel_size(&in);
 	if (len > txn_size) {
@@ -73,7 +73,7 @@ Client_core::transact(Transport &transport, uint8_t *txn, size_t txn_size,
 	}
 	if (len) ::memcpy(txn, parcel_data(&in), len);
 
-	Transport::Result const r = transport.transact(code, oneway, uint32_t(len));
+	Transport::Result const r = transport.transact(handle, code, oneway, uint32_t(len));
 	if (!r.ok || (!oneway && r.reply_len > txn_size)) {
 		status = STATUS_DEAD_OBJECT;
 		return Transact_result::FAILED;

@@ -83,12 +83,12 @@ Client_conn::Open_result Client_conn::open()
 }
 
 
-Transport::Result Client_conn::Session_transport::transact(uint32_t code, bool oneway,
-                                                           uint32_t len)
+Transport::Result Client_conn::Session_transport::transact(uint32_t handle, uint32_t code,
+                                                           bool oneway, uint32_t len)
 {
 	try {
 		Session::Transact_result const r =
-			conn._conn->client().transact(0, code, oneway ? uint32_t(FLAG_ONEWAY) : 0u, len);
+			conn._conn->client().transact(handle, code, oneway ? uint32_t(FLAG_ONEWAY) : 0u, len);
 		return { true, r.status, r.reply_len };
 	}
 	catch (Genode::Ipc_error) { return { false, STATUS_DEAD_OBJECT, 0 }; }
@@ -97,7 +97,7 @@ Transport::Result Client_conn::Session_transport::transact(uint32_t code, bool o
 
 Client_conn::Transact_result Client_conn::transact(uint32_t code, AParcel const &in,
                                                    bool oneway, AParcel *reply,
-                                                   binder_status_t *status)
+                                                   binder_status_t *status, uint32_t handle)
 {
 	binder_status_t st = STATUS_DEAD_OBJECT;
 	Transact_result result = Transact_result::FAILED;
@@ -109,7 +109,7 @@ Client_conn::Transact_result Client_conn::transact(uint32_t code, AParcel const 
 			using R = Client_core::Transact_result;
 
 			switch (_core.transact(_transport, _ds->local_addr<uint8_t>(), TXN_SIZE,
-			                       code, in, oneway, reply, st)) {
+			                       code, in, oneway, reply, st, handle)) {
 			case R::OK:
 				result = Transact_result::OK;
 				break;

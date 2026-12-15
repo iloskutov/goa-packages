@@ -61,7 +61,7 @@ class Android_binder::Client_conn : Genode::Noncopyable
 
 			Session_transport(Client_conn &conn) : conn(conn) { }
 
-			Result transact(uint32_t code, bool oneway, uint32_t len) override;
+			Result transact(uint32_t handle, uint32_t code, bool oneway, uint32_t len) override;
 		};
 
 		Genode::Env    &_env;
@@ -124,7 +124,8 @@ class Android_binder::Client_conn : Genode::Noncopyable
 		 */
 		Transact_result transact(uint32_t code, AParcel const &in, bool oneway,
 		                         AParcel *reply = nullptr,
-		                         binder_status_t *status = nullptr);
+		                         binder_status_t *status = nullptr,
+		                         uint32_t handle = 0);
 
 		/**
 		 * Dataspace of file descriptor 'slot' of the next requests, which

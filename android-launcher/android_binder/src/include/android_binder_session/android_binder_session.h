@@ -10,8 +10,10 @@
  *   [0, TXN_SIZE)                 transaction area (request, then reply)
  *   [TXN_SIZE, TXN_SIZE+RING_SIZE) callback ring (server -> client oneway)
  *
- * Handle 0 is the instance's root object. Binder objects the client passes
- * to the server are addressed by the client's ids in callback entries.
+ * Handle 0 is the instance's root object. A binder object in a parcel is
+ * {int32 kind, int32 id}: {0, 0} none, {1, id} an object of the client
+ * (addressed by 'id' in callback entries), {2, handle} an object of the
+ * server, which the client's transactions address by 'handle'.
  *
  * A file descriptor in a request (ParcelFileDescriptor) is shared memory,
  * e.g. the queues of a fast message queue (FMQ): the client hands the
@@ -37,6 +39,8 @@ namespace Android_binder_session { struct Session; }
 struct Android_binder_session::Session : Genode::Session
 {
 	static const char *service_name() { return "Android_binder"; }
+
+	enum { BINDER_NONE = 0, BINDER_CLIENT = 1, BINDER_SERVER = 2 };
 
 	enum { CAP_QUOTA = 6, MAX_FDS = 4,
 	       TXN_SIZE  = 64*1024,

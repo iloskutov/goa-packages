@@ -14,7 +14,8 @@
  *   LOCAL        an object of this process; 'transact' calls 'onTransact'
  *                directly (used for the server dispatcher and for a client's
  *                own callback objects).
- *   CLIENT_ROOT  a client's proxy of a remote instance (handle 0) over an
+ *   CLIENT_ROOT  a client's proxy of a remote instance (handle 0) or of an
+ *                object its server passed (handle N) over an
  *                'Android_binder::Client_conn' (lib/android_binder).
  *   CLIENT_CB    the server's proxy of a client callback object (oneway
  *                only) -- a transaction is pushed into the session's callback
@@ -23,8 +24,9 @@
  * The parcel format (lib/android_binder, parcel.cc) is shared by both ends.
  * Binder objects in a parcel are encoded by a 'Binder_codec' set on the
  * parcel: client->server passes {kind 1, sender-local id}, which the server
- * turns into a CLIENT_CB proxy per (session, id). Server->client binder
- * objects are unsupported (written as null). The client role is
+ * turns into a CLIENT_CB proxy per (session, id). A server object in a
+ * reply, {kind 2, handle}, becomes a CLIENT_ROOT proxy of that handle; this
+ * runtime's own servers pass none (written as null). The client role is
  * lib/android_binder's 'Client_conn'; this file adds the vendor-object
  * adapters and the draining thread (vendor callbacks need bionic TLS).
  */
@@ -125,6 +127,7 @@ struct AIBinder
 	bool                  destroyed = false;
 
 	void    *conn = nullptr;   /* CLIENT_ROOT: Rt_conn *      */
+	uint32_t handle = 0;       /* CLIENT_ROOT: the server's object, 0 the instance */
 	void    *sc   = nullptr;   /* CLIENT_CB:   Session_component * */
 	unsigned id   = 0;         /* CLIENT_CB:   sender-local object id */
 
@@ -799,7 +802,8 @@ namespace {
 	/*
 	 * Client-side codec of vendor parcels: a vendor callback object is
 	 * registered at the connection on first use and written by the
-	 * connection's codec as {kind 1, id}; binders in replies are unsupported
+	 * connection's codec as {kind 1, id}; a server object in a reply
+	 * becomes a proxy of its handle on the same connection
 	 */
 	struct Rt_codec : Android_binder::Binder_codec
 	{
@@ -870,7 +874,21 @@ namespace {
 
 	binder_status_t Rt_codec::read(AParcel const *p, AIBinder **out)
 	{
-		return rt.conn.codec().read(p, out);
+		using Session = Android_binder_session::Session;
+
+		int32_t kind = 0, id = 0;
+		binder_status_t r = AParcel_readInt32(p, &kind);
+		if (r == STATUS_OK) r = AParcel_readInt32(p, &id);
+		*out = nullptr;
+		if (r != STATUS_OK || kind != Session::BINDER_SERVER) return r;
+
+		AIBinder *b = make_binder(CLIENT_ROOT);
+		if (!b) return STATUS_NO_MEMORY;
+		b->conn   = &rt;
+		b->handle = uint32_t(id);
+		b->strong = 1;
+		*out = b;
+		return STATUS_OK;
 	}
 
 
@@ -1107,10 +1125,12 @@ extern "C" {
 		if (b->kind == CLIENT_ROOT) {
 			/* a two-way reply replaces the content of *out */
 			Rt_conn &rc = *(Rt_conn *)b->conn;
-			trace(rc.conn.instance().string(), "req-out", 0, code,
+			trace(rc.conn.instance().string(), "req-out", b->handle, code,
 			      Android_binder::parcel_data(ip), uint32_t(Android_binder::parcel_size(ip)));
+			/* server objects in the reply become proxies on this connection */
 			*out = Android_binder::parcel_create();
-			rc.conn.transact(code, *ip, oneway, *out, &st);
+			if (*out) Android_binder::set_binder_codec(*out, &rc.codec);
+			rc.conn.transact(code, *ip, oneway, *out, &st, b->handle);
 
 		} else if (b->kind == CLIENT_CB) {
 			if (!oneway) {
