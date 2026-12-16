@@ -1,0 +1,10 @@
+LICENSE := MPL-2.0
+VERSION := 2026-12-03
+DOWNLOADS := cacert.file
+
+#
+# The root certificates of TLS: the bundle of Mozilla's, as curl publishes it
+#
+URL(cacert)  := https://curl.se/ca/cacert-$(VERSION).pem
+SHA(cacert)  := e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12
+NAME(cacert) := raw/ca-certificates.crt

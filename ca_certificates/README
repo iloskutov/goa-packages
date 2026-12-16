@@ -1,0 +1,7 @@
+Root certificates of TLS
+
+The bundle of Mozilla's root certificates, as curl publishes it, in the
+raw archive 'ca_certificates' as 'ca-certificates.crt'. A client of TLS
+mounts it where its library looks for it, curl-minimal's default being:
+
+! + dir etc | + dir ssl | + dir certs | + rom ca-certificates.crt
