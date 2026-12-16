@@ -11,6 +11,7 @@
 #include <android_rt/runtime.h>
 #include <android_rt/chardev.h>
 #include <android_rt/dev.h>
+#include <android_rt/fifo.h>
 #include <android_rt/io.h>
 #include <android_rt/sock.h>
 #include <android_rt/trace.h>
@@ -58,16 +59,18 @@ namespace {
 		enum Kind { FREE, LOG, EVENTFD, EPOLL, PIPE_R, PIPE_W,
 		            CHARDEV,      /* Android_chardev session */
 		            TIMERFD,
+		            FIFO,         /* a ring shared with another process ('Fifo_file') */
 		            SHMEM         /* dataspace of a binder request ('shmem_ds') */
 		} kind;
 		char line[LINE_MAX];      /* LOG: pending partial line */
 		unsigned line_len;
 		uint64_t counter;         /* EVENTFD */
-		bool     nonblock;        /* EVENTFD, PIPE_R, PIPE_W, CHARDEV */
+		bool     nonblock;        /* EVENTFD, PIPE_R, PIPE_W, CHARDEV, FIFO */
 		unsigned pipe;            /* PIPE_R, PIPE_W: index into 'pipes' */
 		Epoll_watch watch[MAX_WATCH];   /* EPOLL */
 		unsigned    watch_count;
 		Chardev_file *chardev;       /* CHARDEV */
+		Fifo_file    *fifo;          /* FIFO */
 		unsigned      users;         /* CHARDEV: in-flight read/write/ioctl calls */
 		bool          closing;       /* CHARDEV: close() while users > 0; last user frees */
 		bool     armed;              /* TIMERFD */
@@ -267,13 +270,23 @@ int Android_rt::dev_pipe(int out[2], int flags)
 }
 
 
+bool Android_rt::dev_is_fifo(int fd)
+{
+	Genode::Mutex::Guard guard(mutex);
+	Dev_fd const *d = lookup(fd);
+	return d && d->kind == Dev_fd::FIFO;
+}
+
+
 int Android_rt::dev_flags(int fd)
 {
 	if (is_sock_fd(fd)) return sock_flags(fd);
 	Genode::Mutex::Guard guard(mutex);
 	Dev_fd *d = lookup(fd);
 	if (!d) { set_errno(9); return -1; }
-	int const access = d->kind == Dev_fd::PIPE_R ? 0 : d->kind == Dev_fd::PIPE_W ? 1 : 2;
+	int access = d->kind == Dev_fd::PIPE_R ? 0 : d->kind == Dev_fd::PIPE_W ? 1 : 2;
+	if (d->kind == Dev_fd::FIFO)
+		access = !d->fifo->writes() ? 0 : !d->fifo->reads() ? 1 : 2;
 	return access | (d->nonblock ? 04000 : 0);
 }
 
@@ -494,8 +507,32 @@ static Chardev_file::Status chardev_io(int fd, unsigned need, int &err, auto con
 }
 
 
+static int fifo_open(char const *label, int linux_flags)
+{
+	void *m = ::malloc(sizeof(Fifo_file));
+	if (!m) { set_errno(12); return -1; }                        /* ENOMEM */
+	Fifo_file *f = Genode::construct_at<Fifo_file>(m);
+	int const err = f->open(label, linux_flags);
+	if (err) { f->~Fifo_file(); ::free(f); set_errno(err); return -1; }
+
+	int fd;
+	{
+		Genode::Mutex::Guard guard(mutex);
+		fd = alloc_fd_locked(Dev_fd::FIFO);
+		if (fd >= 0) {
+			fds[fd - DEV_FD_BASE].fifo     = f;
+			fds[fd - DEV_FD_BASE].nonblock = linux_flags & 04000;   /* O_NONBLOCK */
+		}
+	}
+	if (fd < 0) { f->~Fifo_file(); ::free(f); return -1; }
+	return fd;
+}
+
+
 static int _dev_open(char const *path, int linux_flags)
 {
+	if (char const *label = fifo_label(path)) return fifo_open(label, linux_flags);
+
 	if (is_chardev_path(path)) {
 		void *m = ::malloc(sizeof(Chardev_file));
 		if (!m) { set_errno(12); return -1; }                    /* ENOMEM */
@@ -590,6 +627,24 @@ static ssize_t _dev_read(int fd, void *buf, size_t n)
 			if (!d || d->kind != Dev_fd::TIMERFD) { mutex.release(); set_errno(9); return -1; }
 		}
 	}
+	if (d->kind == Dev_fd::FIFO) {
+		if (!d->fifo->reads()) { mutex.release(); set_errno(9); return -1; }   /* EBADF */
+		if (n == 0)            { mutex.release(); return 0; }
+		for (;;) {
+			unsigned const gen = io_generation();
+			Fifo_file &f = *d->fifo;
+			if (size_t const k = f.read(buf, n)) { mutex.release(); return ssize_t(k); }
+			if (f.eof())     { mutex.release(); return 0; }
+			if (d->nonblock) { mutex.release(); set_errno(11); return -1; }   /* EAGAIN */
+			f.reader_waits();
+			if (f.readable()) continue;
+			Rt_trace::begin("fifo_wait, fd: ", fd, ", read");
+			mutex.release(); io_wait(gen, -1); mutex.acquire();
+			Rt_trace::end("fifo_wait");
+			d = lookup(fd);   /* closed and reused meanwhile? */
+			if (!d || d->kind != Dev_fd::FIFO) { mutex.release(); set_errno(9); return -1; }
+		}
+	}
 	if (d->kind == Dev_fd::PIPE_R) {
 		for (;;) {
 			unsigned const gen = io_generation();
@@ -654,6 +709,34 @@ static ssize_t pipe_write(int fd, void const *buf, size_t n)
 }
 
 
+/* up to PIPE_BUF bytes at once, more in parts as the reader makes room */
+static ssize_t fifo_write(int fd, void const *buf, size_t n)
+{
+	size_t done = 0;
+	mutex.acquire();
+	for (;;) {
+		unsigned const gen = io_generation();
+		Dev_fd *d = lookup(fd);
+		if (!d || d->kind != Dev_fd::FIFO || !d->fifo->writes()) {
+			mutex.release(); set_errno(9); return -1;                       /* EBADF */
+		}
+		Fifo_file &f = *d->fifo;
+		done += f.write((uint8_t const *)buf + done, n - done);
+		if (done == n) { mutex.release(); return ssize_t(n); }
+		if (d->nonblock) {
+			mutex.release();
+			if (done) return ssize_t(done);
+			set_errno(11); return -1;                                        /* EAGAIN */
+		}
+		f.writer_waits();
+		if (f.room_for(n - done)) continue;
+		Rt_trace::begin("fifo_wait, fd: ", fd, ", write");
+		mutex.release(); io_wait(gen, -1); mutex.acquire();
+		Rt_trace::end("fifo_wait");
+	}
+}
+
+
 static ssize_t _dev_write(int fd, void const *buf, size_t n)
 {
 	if (is_sock_fd(fd)) return sock_write(fd, buf, n);
@@ -664,6 +747,7 @@ static ssize_t _dev_write(int fd, void const *buf, size_t n)
 		if (Dev_fd *d = lookup(fd)) kind = d->kind;
 	}
 	if (kind == Dev_fd::PIPE_W) return pipe_write(fd, buf, n);   /* may block: own locking */
+	if (kind == Dev_fd::FIFO)   return fifo_write(fd, buf, n);
 	if (kind == Dev_fd::PIPE_R) { set_errno(9); return -1; }
 	if (kind == Dev_fd::CHARDEV) {
 		int err = 0; size_t count = 0;
@@ -757,6 +841,7 @@ static int _dev_close(int fd)
 	if (is_sock_fd(fd)) { dev_forget_fd(fd); return sock_close(fd); }
 
 	Chardev_file *doomed = nullptr;
+	Fifo_file    *doomed_fifo = nullptr;
 	{
 		Genode::Mutex::Guard guard(mutex);
 		Dev_fd *d = lookup(fd);
@@ -775,6 +860,8 @@ static int _dev_close(int fd)
 			d->closing = true;
 		} else {
 			if (d->kind == Dev_fd::CHARDEV) doomed = d->chardev;
+			if (d->kind == Dev_fd::FIFO)    doomed_fifo = d->fifo;
+			d->fifo = nullptr;
 			if (d->kind == Dev_fd::SHMEM)   shmem_ds[fd - DEV_FD_BASE] = { };
 			d->chardev = nullptr;
 			d->kind = Dev_fd::FREE;
@@ -782,6 +869,7 @@ static int _dev_close(int fd)
 	}
 	/* ~Chardev_file() (session close + io_dissolve) never runs under the dev mutex */
 	if (doomed) { doomed->~Chardev_file(); ::free(doomed); }
+	if (doomed_fifo) { doomed_fifo->~Fifo_file(); ::free(doomed_fifo); }
 	io_notify();
 	return 0;
 }
@@ -806,6 +894,7 @@ static unsigned ready_locked(int fd, bool probe, bool &chardev)
 		chardev = true;
 		if (probe) d->chardev->probe();
 		return d->chardev->ready();
+	case Dev_fd::FIFO:    return d->fifo->ready();
 	case Dev_fd::PIPE_R: {
 		Pipe const &p = pipes[d->pipe];
 		return (p.count || !p.writers) ? 1 : 0; }

@@ -88,13 +88,17 @@ template <typename T> static T check(T r) { if (r < 0) set_errno_from_libc(); re
 
 
 /*
- * The named pipes of the VFS, which stat reports as regular files
+ * The named pipes of the VFS, which stat reports as regular files, and
+ * those with a label, rings of the Android_fifo broker outside the VFS
  */
 namespace {
 
 	enum { MAX_FIFOS = 16, FIFO_PATH_LEN = 128, MAX_FIFO_FDS = 256 };
 
+	enum { FIFO_LABEL_LEN = 64 };
+
 	char     fifo_paths[MAX_FIFOS][FIFO_PATH_LEN];
+	char     fifo_labels[MAX_FIFOS][FIFO_LABEL_LEN];
 	unsigned fifo_count;
 	bool     fifo_fd[MAX_FIFO_FDS];
 
@@ -117,6 +121,13 @@ namespace {
 		return false;
 	}
 
+	char const *fifo_label_of(char const *path)
+	{
+		for (unsigned i = 0; path && i < fifo_count; i++)
+			if (fifo_labels[i][0] && same_path(path, fifo_paths[i])) return fifo_labels[i];
+		return nullptr;
+	}
+
 	void mark_fifo(Linux::Stat &l)
 	{
 		l.st_mode = (l.st_mode & 07777) | 0010000;   /* S_IFIFO */
@@ -125,14 +136,18 @@ namespace {
 }
 
 
-void Android_rt::add_fifo(char const *path)
+void Android_rt::add_fifo(char const *path, char const *label)
 {
 	if (fifo_count == MAX_FIFOS) {
 		Genode::warning("android_rt: too many <fifo> nodes");
 		return;
 	}
+	Genode::copy_cstring(fifo_labels[fifo_count], label, FIFO_LABEL_LEN);
 	Genode::copy_cstring(fifo_paths[fifo_count++], path, FIFO_PATH_LEN);
 }
+
+
+char const *Android_rt::fifo_label(char const *path) { return fifo_label_of(path); }
 
 
 extern "C" {
@@ -376,6 +391,7 @@ extern "C" {
 	 */
 	int art_chmod(char const *p, mode_t)
 	{
+		if (fifo_label_of(p)) return 0;
 		struct stat st { };
 		return check(stat(p, &st));
 	}
@@ -746,8 +762,10 @@ extern "C" {
 		Rt_trace::instant("dup, fd: ", fd, ", copy: ", copy);
 		return copy;
 	}
-	int     art_access(char const *p, int m)           { return is_chardev_path(p) ? 0 : check(access(p, m)); }
-	int     art_unlink(char const *p)                  { return check(unlink(p)); }
+	int     art_access(char const *p, int m)           { return (is_chardev_path(p) || fifo_label_of(p)) ? 0 : check(access(p, m)); }
+
+	/* a fifo of the broker stays: its data lives while it is open */
+	int     art_unlink(char const *p)                  { return fifo_label_of(p) ? 0 : check(unlink(p)); }
 	/* the VFS fails a directory that exists with another error than Linux */
 	int art_mkdir(char const *p, mode_t m)
 	{
@@ -761,7 +779,7 @@ extern "C" {
 	 */
 	int art_mkfifo(char const *p, mode_t)
 	{
-		if (access(p, F_OK) == 0) { set_errno(17 /* EEXIST */); return -1; }
+		if (fifo_label_of(p) || access(p, F_OK) == 0) { set_errno(17 /* EEXIST */); return -1; }
 		Genode::warning("android_rt: mkfifo '", Genode::Cstring(p), "': not in the VFS");
 		set_errno(38 /* ENOSYS */);
 		return -1;
@@ -779,6 +797,11 @@ extern "C" {
 	 */
 	static bool stat_chardev(char const *path, Linux::Stat *l)
 	{
+		if (fifo_label_of(path)) {
+			memset(l, 0, sizeof(*l));
+			l->st_mode = 0010660;                                  /* S_IFIFO */
+			return true;
+		}
 		if (!is_chardev_path(path)) return false;
 		memset(l, 0, sizeof(*l));
 		l->st_mode = 0020666;
@@ -809,7 +832,7 @@ extern "C" {
 	{
 		if (is_dev_fd(fd)) {
 			memset(l, 0, sizeof(*l));
-			l->st_mode = 0020666;                                  /* char device */
+			l->st_mode = dev_is_fifo(fd) ? 0010660 : 0020666;     /* fifo, char device */
 			return 0;
 		}
 		struct stat g;

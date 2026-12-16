@@ -154,7 +154,13 @@ namespace Android_rt {
 	 * Name a named pipe of the VFS: stat reports it as a fifo, which a VFS
 	 * file type cannot express (loader config <fifo path="..."/>)
 	 */
-	void add_fifo(char const *path);
+	void add_fifo(char const *path, char const *label);
+
+	/**
+	 * Name at the Android_fifo broker of a fifo with a label (not in the
+	 * VFS), nullptr for other paths
+	 */
+	char const *fifo_label(char const *path);
 
 	/**
 	 * Log every binder transaction and callback-ring push as

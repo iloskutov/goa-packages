@@ -273,7 +273,8 @@ struct Loader : Noncopyable
 				Android_rt::add_undeclared_service(
 					n.attribute_value("name", String<128>()).string()); });
 			config.for_each_sub_node("fifo", [&] (Node const &n) {
-				Android_rt::add_fifo(n.attribute_value("path", Path()).string()); });
+				Android_rt::add_fifo(n.attribute_value("path",  Path()).string(),
+				                     n.attribute_value("label", String<64>()).string()); });
 			config.for_each_sub_node("silent_socket", [&] (Node const &n) {
 				Android_rt::add_silent_socket(n.attribute_value("path", Path()).string()); });
 			config.for_each_sub_node("chardev", [&] (Node const &n) {

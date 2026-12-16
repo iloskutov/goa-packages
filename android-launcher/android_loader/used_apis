@@ -6,3 +6,4 @@ _/api/stdcxx
 _/api/android_prop
 _/api/android_binder
 _/api/android_chardev_session
+_/api/android_fifo

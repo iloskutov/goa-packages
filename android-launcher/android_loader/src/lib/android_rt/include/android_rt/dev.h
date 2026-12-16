@@ -61,6 +61,11 @@ namespace Android_rt {
 	 */
 	int dev_dup(int fd);
 
+	/**
+	 * A fifo of another process (a ring of the Android_fifo broker)
+	 */
+	bool dev_is_fifo(int fd);
+
 	ssize_t dev_read (int fd, void *buf, size_t n);
 	ssize_t dev_write(int fd, void const *buf, size_t n);
 	int     dev_ioctl(int fd, unsigned long cmd, void *arg);
