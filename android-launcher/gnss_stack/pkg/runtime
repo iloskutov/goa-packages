@@ -183,7 +183,11 @@ runtime | ram: 480M | caps: 2300 | binary: init
 
   + start gnss_nmea | caps: 150 | ram: 4M
     + config | brm_file: /vendor/etc/gnss/gps.xml | save_interval_s: 1800
-      + libc
+      + vfs
+        + dir dev
+          + log
+          + rtc
+      + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc
     + route
       + service Android_fifo | + child android_fifo
       + service Report       | + parent | label: gnss_state

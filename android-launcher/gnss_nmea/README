@@ -10,6 +10,12 @@ gpsd writes NMEA 0183 to its 'NmeaOutName'. Both are fifos of the broker
 loader ('+ fifo | path: ... | label: <name>'). The control fifo stays open
 as long as the component runs: gpsd's select() would see the end of it.
 
+With the first NMEA of a job, the component sends the system time as
+gpsd's reference time, "$pglirm,ref_time,utc,<ms since 1970>,unc_ms,1000"
+(read from /dev/rtc, nothing if the clock is before 2026). After a reset
+of the phone, the receiver does not know the time, and gpsd needs it to
+use its LTO file of predicted orbits; on Android, the framework gives it.
+
 Config, with the defaults:
 
 ! config | ctrl: glgpsctrl | nmea: nmea_out | brm_file: /etc/gps.xml | job: Periodic | verbose: no

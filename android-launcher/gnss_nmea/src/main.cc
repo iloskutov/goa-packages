@@ -94,12 +94,47 @@ struct Gnss_nmea::Main
 		return uint64_t(t.tv_sec);
 	}
 
+	/*
+	 * The time of the system (the phone's RTC) as gpsd's reference time,
+	 * "$pglirm,ref_time,utc,<ms since 1970>,unc_ms,<ms>": after a reset of
+	 * the phone, the receiver does not know the time, and without it gpsd
+	 * can neither use the LTO file nor search for the satellites in view.
+	 * Android's framework gives gpsd the time the same way. gpsd takes it
+	 * only from its running engine, so it is sent with the first NMEA of a
+	 * job. A clock before 2026 is not set, nothing is sent then.
+	 */
+	enum : uint64_t { TIME_UNC_MS = 1000, MIN_PLAUSIBLE_S = 1767225600 };
+
+	bool _time_pending = false;
+
+	void _inject_time()
+	{
+		/* the RTC is read via libc's VFS, also from a signal handler */
+		timespec t { };
+		int ret = -1;
+		Libc::with_libc([&] { ret = clock_gettime(CLOCK_REALTIME, &t); });
+		if (ret != 0 || uint64_t(t.tv_sec) < MIN_PLAUSIBLE_S) {
+			warning("no reference time for gpsd: the system time is not set");
+			return;
+		}
+		unsigned long long const ms = uint64_t(t.tv_sec)*1000 + uint64_t(t.tv_nsec)/1000000;
+
+		char sentence[96];
+		int const len = snprintf(sentence, sizeof(sentence),
+		                         "$pglirm,ref_time,utc,%llu,unc_ms,%llu\r\n",
+		                         ms, (unsigned long long)TIME_UNC_MS);
+
+		if (!_ctrl_fifo.write(sentence, size_t(len)))
+			error("the control pipe ", _ctrl, " is full");
+	}
+
 	/* start of the job, for the time to the first fix in the log */
 	uint64_t _job_start_s = 0;
 
 	void _start_job()
 	{
-		_job_start_s = _now_s();
+		_job_start_s  = _now_s();
+		_time_pending = true;
 		_control("start_brm");
 	}
 
@@ -243,6 +278,10 @@ struct Gnss_nmea::Main
 	void _line(char const *line)
 	{
 		_last_nmea_s = _now_s();
+		if (_time_pending) {
+			_time_pending = false;
+			_inject_time();
+		}
 		if (_verbose) log(Cstring(line));
 		if (_parser.feed(line)) _report();
 	}
