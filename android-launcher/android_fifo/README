@@ -1,0 +1,19 @@
+Broker of the fifos between Android processes
+
+The data of a fifo goes through a ring in memory shared by its ends
+(src/include/android_fifo/ring.h): the writer copies into it, the reader
+out of it. The broker hands the ring to the sessions that open the fifo,
+counts their ends in the ring's header, and signals the other side on
+request, which a side makes only while the other one waits for it. The
+Android loader opens a fifo of its config node '+ fifo | path: ... |
+label: <name>' as a session 'Android_fifo' labeled <name>.
+
+Semantics, as of the pipes the daemons expect: writes up to 4096 bytes
+are atomic, a reader of an empty fifo waits for a writer, end of file
+after the last writer left, a write without a reader stays in the fifo,
+the data goes when the last reader leaves.
+
+Host test of the ring (thread sanitizer):
+
+  c++ -std=c++20 -O1 -g -fsanitize=thread -Wno-tsan -Isrc/include \
+      test/test_ring.cc -o <dir>/test_ring && <dir>/test_ring
