@@ -12,3 +12,10 @@ genodelabs/src/fs_rom
 genodelabs/src/libc
 genodelabs/src/posix
 genodelabs/src/stdcxx
+iloskutov_pixel7/src/gnss_lto
+iloskutov_pixel7/raw/ca_certificates
+genodelabs/src/curl-minimal
+genodelabs/src/openssl-minimal
+genodelabs/src/zlib
+genodelabs/src/vfs_lxip
+genodelabs/src/vfs_pipe

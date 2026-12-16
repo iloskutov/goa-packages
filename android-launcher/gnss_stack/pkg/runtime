@@ -1,4 +1,4 @@
-runtime | ram: 460M | caps: 2000 | binary: init
+runtime | ram: 480M | caps: 2300 | binary: init
 + requires
   + android_chardev | name: gnss
   + android_binder
@@ -9,6 +9,7 @@ runtime | ram: 460M | caps: 2000 | binary: init
   + rtc
   + rm
   + timer
+  + nic
 + content
   + rom ld.lib.so
   + rom init
@@ -27,6 +28,15 @@ runtime | ram: 460M | caps: 2000 | binary: init
   + rom android_fifo
   + rom modem_orchestrator
   + rom gnss_nmea
+  + rom gnss_lto
+  + rom curl-minimal.lib.so
+  + rom libssl-minimal.lib.so
+  + rom libcrypto-minimal.lib.so
+  + rom zlib.lib.so
+  + rom vfs_lxip.lib.so
+  + rom vfs_pipe.lib.so
+  + rom lxip.lib.so
+  + rom ca-certificates.crt
 + config
   + parent-provides
     + service ROM
@@ -40,6 +50,7 @@ runtime | ram: 460M | caps: 2000 | binary: init
     + service File_system
     + service Android_chardev
     + service Android_binder
+    + service Nic
 
   + default-route
     + any-service
@@ -176,5 +187,26 @@ runtime | ram: 460M | caps: 2000 | binary: init
     + route
       + service Android_fifo | + child android_fifo
       + service Report       | + parent | label: gnss_state
+      + any-service         | + parent
+
+  . the assistance file of gpsd, Broadcom's LTO (predicted orbits of 7
+  . days), in /gnss of the storage in use: gpsd's lto2.dat in its LtoDir,
+  . checked once a day with the manifest lto2.dat.manifest next to it;
+  . the pipe for the thread of curl's name resolution
+  + start gnss_lto | caps: 200 | ram: 16M
+    + config
+      + vfs
+        + dir gnss   | + fs | label: lto -> /data/gnss
+        + dir socket | + lxip | dhcp: yes
+        + dir dev
+          + log
+          + rtc
+          + jitterentropy random
+          + dir pipe | + pipe
+        + dir etc | + dir ssl | + dir certs | + rom ca-certificates.crt
+      + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc | rng: /dev/random | socket: /socket | pipe: /dev/pipe
+    + route
+      + service File_system | label_prefix: lto -> | + parent | identity: gnss_fs
+      + service Nic         | + parent
       + any-service         | + parent
 -

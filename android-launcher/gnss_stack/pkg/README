@@ -4,7 +4,8 @@ The phone's own daemons under 'modem_orchestrator', as in the scenario
 'gnss_pixel' of the Genode repository 'pixel': lhd uploads the receiver's
 patch and carries its messages, gpsd computes the fixes, 'gnss_nmea' starts
 gpsd's job of periodic fixes and reports its NMEA as the channel
-'gnss_state'.
+'gnss_state', 'gnss_lto' keeps gpsd's assistance file of predicted orbits
+up to date (once a day, see its README).
 
 Requirements:
 
@@ -18,3 +19,4 @@ Requirements:
   the Settings and the app 'gnss_status'
 :android_binder: Android's ISensorManager for gpsd, 'sensor_stack' (install
   it before this pkg)
+:nic: the network for gnss_lto's download of the assistance file
