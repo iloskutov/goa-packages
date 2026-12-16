@@ -1,0 +1,11 @@
+Throughput of a fifo between two Android programs
+
+The program 'test-android_pipe' runs under 'android_loader' as a writer or
+a reader of the fifo /fifo/data of a VFS server ('vfs_pipe'), in the pattern
+of lhd and gpsd of 'gnss_stack': framed messages, blocking writes in bursts
+every 10 ms at rates that double every 4 s, a reader that waits in select()
+for the data fifo and an idle control fifo. The writer reports per rate the
+messages it got out and its longest write, the reader the messages per
+second and the time in select().
+
+The scenario 'android_pipe' of 'repos/pixel' runs it.
