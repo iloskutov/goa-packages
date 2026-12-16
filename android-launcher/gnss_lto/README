@@ -1,0 +1,44 @@
+GNSS assistance file of the phone's gpsd, once a day
+
+Broadcom's LTO file ('lto2.dat') holds predicted orbits of the satellites
+for 7 days. gpsd of the Pixel reads it from its 'LtoDir' (gps.xml) and
+needs much less time to its first fix with it. On Android, the framework
+downloads the file; the component 'gnss_lto' does it here. The file is
+never part of an archive: every phone fetches it itself.
+
+Once a day, the component checks the URL with a conditional request
+(If-None-Match with the ETag of the last download): an unchanged file
+costs a '304'. A new file goes to '<file>.new' and replaces the file by a
+rename, only if it is complete and of a plausible size (1 KiB to 1 MiB).
+Without network or after an error, it tries again after 30 s, doubling up
+to 15 min, so that the file comes soon after the first uplink.
+
+The manifest '<file>.manifest' tells what was fetched and when the URL was
+checked, all times in UTC:
+
+! lto_manifest | url: https://gllto.glpals.com/7day/v5/latest/lto2.dat
+!              | size: 177203 | sha256: 6c1f... | etag: "1dade9e8..."
+!              | last_modified: 2026-12-16 22:10:05
+!              | fetched: 2026-12-16 22:31:00 | checked: 2026-12-17 22:31:05
+
+The check is due at once if the file is not as the manifest describes it
+(size, SHA-256), if the URL differs from the manifest's, or if the last
+check lies in the future (the clock went back); else 24 h after the last
+check.
+
+Config, with the defaults:
+
+! config | url: https://gllto.glpals.com/7day/v5/latest/lto2.dat | file: /gnss/lto2.dat
+
+:url: the LTO file of the receiver, e.g. a mirror of it. The BCM47765 of
+  the Pixel 7 takes the format 'v5'.
+:file: the file as gpsd reads it.
+
+The component needs a socket file system (vfs_lxip), /dev/rtc for the
+time, /dev/random, and the root certificates of TLS at
+/etc/ssl/certs/ca-certificates.crt (raw archive 'ca_certificates').
+
+The policy (when the check is due, the retries, the UTC text) has a host
+test:
+
+! c++ -std=c++20 -I src test/test_lto.cc && ./a.out

@@ -1,0 +1,7 @@
+_/api/base
+_/api/os
+_/api/so
+_/api/libc
+_/api/timer_session
+genodelabs/api/curl-minimal
+genodelabs/api/openssl-minimal
