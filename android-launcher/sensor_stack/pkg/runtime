@@ -1,0 +1,147 @@
+runtime | ram: 300M | caps: 1200 | binary: init
++ requires
+  + android_chardev | name: aoc
+  + fs | name: proprietary
+  + report | name: motion
+  + report | name: state
+  + rtc
+  + rm
+  + timer
++ provides
+  + android_binder
++ content
+  + rom ld.lib.so
+  + rom init
+  + rom vfs.lib.so
+  + rom vfs_jitterentropy.lib.so
+  + rom libc.lib.so
+  + rom libm.lib.so
+  + rom posix.lib.so
+  + rom stdcxx.lib.so
+  + rom android_prop
+  + rom android_prop.lib.so
+  + rom android_binder.lib.so
+  + rom android_loader
+  + rom sensor_manager
+  + rom hals.conf
+  + rom dt_plat_product
+  + rom dt_plat_stage
+  + rom dt_plat_major
+  + rom dt_plat_minor
+  + rom dt_plat_variant
+  + rom dt_pcbcfg
++ config
+  + parent-provides
+    + service ROM
+    + service PD
+    + service RM
+    + service CPU
+    + service LOG
+    + service Timer
+    + service Rtc
+    + service Report
+    + service File_system
+    + service Android_chardev
+
+  . ISensorManager of sensor_manager, for gpsd of gnss_stack
+  + service Android_binder | + default-policy | + child sensor_manager
+
+  + default-route
+    + any-service
+      + parent
+
+  . the state report with the children's RAM and caps, for
+  . 'lf components' (/report/<name>/state)
+  + report | child_ram: yes | child_caps: yes | delay_ms: 2000
+
+  + default | caps: 100 | ram: 1M
+
+  . The phone's own sensor multi-HAL, as in the scenario sensors_pixel of
+  . the Genode repository 'pixel', with the files of MüesliOS: the HAL and
+  . its libraries from the proprietary bundle ('proprietary', lf
+  . proprietary import), the AoC's device nodes ('aoc', pixel_aoc of the
+  . option aoc, with the node as last element of the session label after
+  . 'aoc'). sensor_manager is the HAL's client and serves ISensorManager.
+
+  + start android_prop | caps: 200 | ram: 8M
+    + provides | + service Android_property
+    + config | permissive: no
+      + property | name: ro.boot.hardware.revision | value: MP1.0
+      + property | name: ro.revision               | value: MP1.0
+      + policy | label_prefix: sensors_hal
+        + allow | prefix:
+      + vfs
+        + dir data | + ram
+        + dir dev  | + log
+      + libc | stdout: /dev/log | stderr: /dev/log
+    + route
+      + any-service | + parent
+
+  + start sensors_hal | caps: 600 | ram: 256M
+    . the multi-HAL with the sub-HAL of the AoC only, in place of the
+    . phone's hals.conf, which also names the HAL of dynamic sensors (uhid);
+    . the board revision, which libusf takes to select the sensor registry,
+    . in the device tree as the boot loader writes it; the AoC's clock for
+    . the pairing of the AoC's time and the AP's; no CHRE daemon: a silent
+    . socket instead of retries; the binder services the sub-HAL looks up
+    . exist nowhere, answered at once as not declared
+    + binary android_loader
+    + provides | + service Android_binder
+    + config | program: /vendor/bin/hw/android.hardware.sensors-service.multihal
+      + arg | value: /vendor/bin/hw/android.hardware.sensors-service.multihal
+      + env | value: ANDROID_ROOT=/system
+      + property_service
+      + export_binder
+      + chardev | prefix: /dev/acd-
+      + chardev | prefix: /sys/devices/platform/19000000.aoc/aoc_clock_and_kernel_boottime
+      + silent_socket | path: /dev/socket/chre
+      + undeclared_service | name: android.frameworks.stats.IStats/default
+      + undeclared_service | name: android.system.suspend.ISystemSuspend/default
+      + undeclared_service | name: android.hardware.contexthub.IContextHub/default
+      + undeclared_service | name: com.google.hardware.pixel.display.IDisplay/default
+      + undeclared_service | name: vendor.google.whitechapel.audio.extension.IAudioExtension/default
+      + vfs
+        + dir vendor | + dir etc | + dir sensors | + rom hals.conf
+        + fs | label: android -> /
+        + dir data   | + ram
+        + dir mnt
+          + ram
+          + dir vendor
+            + dir persist
+              + fs | label: persist -> / | writeable: no
+        + dir sys
+          + ram
+          + dir firmware
+            + dir devicetree
+              + dir base
+                + dir chosen
+                  + dir plat
+                    + rom product | label: dt_plat_product
+                    + rom stage   | label: dt_plat_stage
+                    + rom major   | label: dt_plat_major
+                    + rom minor   | label: dt_plat_minor
+                    + rom variant | label: dt_plat_variant
+                  + dir config | + rom pcbcfg | label: dt_pcbcfg
+        + dir dev
+          + log
+          + jitterentropy random
+          + rtc
+      + libc | stdout: /dev/log | stderr: /dev/log | rng: /dev/random | rtc: /dev/rtc | cwd: /
+    + route
+      + service Android_chardev  | + parent | identity: aoc
+      + service Android_property | + child android_prop
+      + service File_system      | label_suffix: android -> / | + parent | label: proprietary -> /proprietary
+      + service File_system      | label_suffix: persist -> / | + parent | label: proprietary -> /device/persist
+      + any-service              | + parent
+
+  + start sensor_manager | caps: 200 | ram: 8M
+    + provides | + service Android_binder
+    + config
+      + sensor_hal
+      + vfs
+      + libc
+    + route
+      + service Android_binder | + child sensors_hal
+      + service Report         | + parent | label: motion
+      + any-service            | + parent
+-

@@ -1,0 +1,26 @@
+The sensor HAL of the Pixel 7 for MüesliOS
+
+The phone's own sensor multi-HAL under 'android_loader', as in the
+scenario 'sensors_pixel' of the Genode repository 'pixel': its sub-HAL
+'sensors.usf.so' talks to the sensors on the AoC through libusf.
+'sensor_manager' is the HAL's client: it serves Android's ISensorManager
+to the phone's daemons (gpsd of 'gnss_stack') and reports the latest value
+of the accelerometer as the channel 'motion'.
+
+Requirements:
+
+:android_chardev aoc: the device nodes of the AoC, 'pixel_aoc' of the
+  option 'aoc' of MüesliOS
+:fs proprietary: the store with the proprietary bundle (lf proprietary
+  import): the multi-HAL, the sub-HAL, their libraries and the sensors'
+  configuration; and the phone's own data (lf phone_data import), whose
+  copy of the partition 'persist' the HAL reads at /mnt/vendor/persist,
+  read-only: the sensors' calibration (persist/sensors/registry)
+:report motion: the channel of the system's report server
+
+It provides 'android_binder': ISensorManager for 'gnss_stack', so install
+it before that one.
+
+The board revision, which libusf reads from the device tree of the boot
+loader, is that of a Pixel 7 of stage MP 1.0 (raw files 'dt_plat_*',
+'dt_pcbcfg').

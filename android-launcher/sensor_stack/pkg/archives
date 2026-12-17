@@ -1,0 +1,10 @@
+iloskutov_pixel7/src/android_prop
+iloskutov_pixel7/src/android_binder
+iloskutov_pixel7/src/android_loader
+iloskutov_pixel7/src/sensor_manager
+genodelabs/src/init
+genodelabs/src/vfs
+genodelabs/src/vfs_jitterentropy
+genodelabs/src/libc
+genodelabs/src/posix
+genodelabs/src/stdcxx
