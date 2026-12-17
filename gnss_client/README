@@ -1,0 +1,14 @@
+Requests of positions from the GNSS of MüesliOS
+
+GNSS runs on demand: gnss_nmea of the pkg 'gnss_stack' runs gpsd's job
+while clients request positions on the channel 'gnss_request' and stops it
+'idle_timeout_s' (60 s by default) after the last request. The header
+'gnss_client/request.h' has the request of a native client: an object
+that reports 'gnss_request | seq: <n>' at once and every 30 s while it
+exists. The positions are the ROM 'gnss_state'.
+
+The pkg of a client requires both channels:
+
+! + requires
+!   + report | name: gnss_request
+!   + rom    | label: gnss_state
