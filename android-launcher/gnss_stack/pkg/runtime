@@ -5,6 +5,7 @@ runtime | ram: 480M | caps: 2300 | binary: init
   + fs | name: gnss_fs | writeable: yes
   + fs | name: proprietary
   + report | name: gnss_state
+  + rom    | label: gnss_request
   + report | name: state
   + rtc
   + rm
@@ -182,7 +183,7 @@ runtime | ram: 480M | caps: 2300 | binary: init
       + any-service | + parent
 
   + start gnss_nmea | caps: 150 | ram: 4M
-    + config | brm_file: /vendor/etc/gnss/gps.xml | save_interval_s: 1800
+    + config | brm_file: /vendor/etc/gnss/gps.xml | idle_timeout_s: 60
       + vfs
         + dir dev
           + log
@@ -191,6 +192,7 @@ runtime | ram: 480M | caps: 2300 | binary: init
     + route
       + service Android_fifo | + child android_fifo
       + service Report       | + parent | label: gnss_state
+      + service ROM | label: gnss_request | + parent | label: gnss_request
       + any-service         | + parent
 
   . the assistance file of gpsd, Broadcom's LTO (predicted orbits of 7

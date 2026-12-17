@@ -51,9 +51,9 @@ struct Gnss_nmea::Main
 	Value const _job      = _config.node().attribute_value("job", Value("Periodic"));
 	bool  const _verbose  = _config.node().attribute_value("verbose", false);
 
-	/* 0: the job runs until gpsd ends */
-	unsigned const _save_interval_s =
-		_config.node().attribute_value("save_interval_s", 0U);
+	/* the job stops this long after the last request of a client */
+	unsigned const _idle_timeout_s =
+		_config.node().attribute_value("idle_timeout_s", 60U);
 
 	Expanding_reporter _reporter { _env, "gnss_state", "gnss_state" };
 
@@ -85,6 +85,13 @@ struct Gnss_nmea::Main
 		if (!_ctrl_fifo.write(sentence, size_t(len)))
 			error("the control pipe ", _ctrl, " is full");
 		log(Cstring(command), " of job '", _job, "' of ", _brm_file, " requested");
+	}
+
+	static uint64_t _now_ms()
+	{
+		timespec t { };
+		clock_gettime(CLOCK_MONOTONIC, &t);
+		return uint64_t(t.tv_sec)*1000 + uint64_t(t.tv_nsec)/1000000;
 	}
 
 	static uint64_t _now_s()
@@ -128,42 +135,107 @@ struct Gnss_nmea::Main
 			error("the control pipe ", _ctrl, " is full");
 	}
 
-	/* start of the job, for the time to the first fix in the log */
-	uint64_t _job_start_s = 0;
-
-	void _start_job()
-	{
-		_job_start_s  = _now_s();
-		_time_pending = true;
-		_control("start_brm");
-	}
-
-	uint64_t _last_nmea_s = _now_s();
-
 	/*
-	 * A tick of 10 s, a timer signal of the entrypoint.
+	 * The job on demand: clients report the channel 'gnss_request' (the
+	 * ROM here) every 30 s while they need positions, any new content is a
+	 * request. The job runs from the first request until 'idle_timeout_s'
+	 * after the last one, as Android's GNSS HAL starts and stops it for its
+	 * clients. The content found at the start is an old request: a client
+	 * that still needs positions repeats it within 30 s.
 	 *
 	 * gpsd keeps time, position and orbits (gldata.sto) when its engine
 	 * stops, about 15 s after its job stopped (WarmStandbyTimeout of the
-	 * config). Every 'save_interval_s', the job is stopped and started anew
-	 * after STOP_S: a start before the engine stopped is refused ("BRM
-	 * already running"). Without NMEA for NMEA_TIMEOUT_S, e.g. after a start
-	 * that gpsd refused or a restart of gpsd, the job is requested again.
+	 * config). A start before the engine stopped is refused ("BRM already
+	 * running"): a request within STOP_S after a stop starts the job
+	 * STOP_S after the stop, by a timeout of its own.
 	 */
+	Attached_rom_dataspace _request { _env, "gnss_request" };
+
+	Signal_handler<Main> _request_handler { _env.ep(), *this, &Main::_handle_request };
+
 	enum { TICK_S = 10, STOP_S = 20, NMEA_TIMEOUT_S = 30 };
 
-	Timer::Connection _timer { _env };
+	bool     _running        = false;
+	uint64_t _last_request_s = 0;
+	bool     _requested      = false;   /* the clock starts at 0: a request at 0 counts */
+	uint64_t _stop_ms        = 0;
 
-	Signal_handler<Main> _tick_handler { _env.ep(), *this, &Main::_handle_tick };
+	/* start of the job, for the time to the first fix in the log */
+	uint64_t _job_start_s = 0;
 
-	bool     _stopping = false;
-	uint64_t _stop_s   = 0;
+	uint64_t _last_nmea_s = 0;
 
-	/* the state, logged every minute: it survives a disconnected log */
+	/* the state of the job, logged every minute: it survives a disconnected log */
 	unsigned _ticks       = 0;
 	bool     _had_fix     = false;
 	uint64_t _first_fix_s = 0;
 	unsigned _max_used    = 0, _max_tracked = 0;
+
+	void _start_job()
+	{
+		_running      = true;
+		_job_start_s  = _now_s();
+		_last_nmea_s  = _job_start_s;
+		_time_pending = true;
+		_had_fix      = false;
+		_max_used     = _max_tracked = 0;
+		_parser       = Nmea::Parser { };
+		_logged_fix   = Nmea::Fix::NONE;
+		_control("start_brm");
+		_report();
+	}
+
+	void _stop_job()
+	{
+		_running = false;
+		_stop_ms = _now_ms();
+		_control("stop_brm");
+		_log_state();
+		_parser = Nmea::Parser { };
+		_report();
+	}
+
+	/* a start is refused until the engine of the last job stopped */
+	/* ms until a start is no longer refused, 0 if it may start now */
+	uint64_t _start_delay_ms() const
+	{
+		uint64_t const since = _now_ms() - _stop_ms;
+		return (!_stop_ms || since >= STOP_S*1000) ? 0 : STOP_S*1000 - since;
+	}
+
+	bool _wanted() const {
+		return _requested && _now_s() - _last_request_s < _idle_timeout_s; }
+
+	Timer::Connection _start_timer { _env };
+
+	Signal_handler<Main> _start_handler { _env.ep(), *this, &Main::_handle_start };
+
+	void _handle_start()
+	{
+		Libc::with_libc([&] {
+			if (!_running && _wanted() && !_start_delay_ms())
+				_start_job(); });
+	}
+
+	void _handle_request()
+	{
+		_request.update();
+		_last_request_s = _now_s();
+		_requested      = true;
+
+		if (_running) return;
+
+		uint64_t const delay_ms = _start_delay_ms();
+		/* a margin for the rounding to ms */
+		if (delay_ms)
+			_start_timer.trigger_once((delay_ms + 10)*1000);
+		else
+			_start_job();
+	}
+
+	Timer::Connection _timer { _env };
+
+	Signal_handler<Main> _tick_handler { _env.ep(), *this, &Main::_handle_tick };
 
 	void _log_state()
 	{
@@ -176,33 +248,32 @@ struct Gnss_nmea::Main
 			log("state: fix ", Nmea::name(s.fix), ", no fix yet, at most ",
 			    _max_tracked, " satellites tracked");
 	}
-	uint64_t _save_s   = _now_s() + _save_interval_s;
-
+	/*
+	 * A tick of 10 s, a timer signal of the entrypoint: the stop after the
+	 * last request, a start that waited for the engine to stop, and a new
+	 * request of the job without NMEA for NMEA_TIMEOUT_S, e.g. after a
+	 * start that gpsd refused or a restart of gpsd.
+	 */
 	void _handle_tick()
 	{
 		Libc::with_libc([&] {
 			uint64_t const now = _now_s();
+			bool const wanted = _wanted();
 
+			if (!_running) {
+				if (wanted && !_start_delay_ms()) _start_job();
+				return;
+			}
+			if (!wanted) {
+				log("no request for ", now - _last_request_s, " s");
+				_stop_job();
+				return;
+			}
 			if (++_ticks % 6 == 0) _log_state();
 
-			if (_stopping) {
-				if (now - _stop_s < STOP_S) return;
-				_start_job();
-				_stopping    = false;
-				_last_nmea_s = now;
-				_save_s      = now + _save_interval_s;
-				return;
-			}
-			if (_save_interval_s && now >= _save_s) {
-				_control("stop_brm");
-				_stopping = true;
-				_stop_s   = now;
-				return;
-			}
 			if (now - _last_nmea_s >= NMEA_TIMEOUT_S) {
 				log("no NMEA for ", now - _last_nmea_s, " s");
 				_start_job();
-				_last_nmea_s = now;
 			}
 		});
 	}
@@ -213,13 +284,14 @@ struct Gnss_nmea::Main
 	{
 		Nmea::State const &s = _parser.state();
 
-		if (s.fix != _logged_fix) {
+		if (_running && s.fix != _logged_fix) {
 			log("fix ", Nmea::name(s.fix), ", ", _now_s() - _job_start_s,
 			    " s after the start of the job");
 			_logged_fix = s.fix;
 		}
 
 		_reporter.generate([&] (Generator &g) {
+			g.attribute("active", _running);
 			g.attribute("fix", Nmea::name(s.fix));
 			if (s.time_valid) {
 				char t[32];
@@ -316,11 +388,13 @@ struct Gnss_nmea::Main
 		if (!_ctrl_fifo.valid() || !_nmea_fifo.valid())
 			error("invalid ring of the fifos ", _ctrl, " or ", _nmea);
 
+		_request.sigh(_request_handler);
+
 		_report();
-		_start_job();
 		_handle_nmea();
 
 		_timer.sigh(_tick_handler);
+		_start_timer.sigh(_start_handler);
 		_timer.trigger_periodic(TICK_S*1000*1000);
 	}
 };

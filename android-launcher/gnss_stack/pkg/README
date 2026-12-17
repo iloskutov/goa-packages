@@ -17,6 +17,8 @@ Requirements:
   (gnss/gps.xml)
 :report gnss_state: the channel of the system's report server, read by
   the Settings and the app 'gnss_status'
+:rom gnss_request: the channel of the clients' requests of positions:
+  gpsd's job runs while they come (gnss_client/request.h)
 :android_binder: Android's ISensorManager for gpsd, 'sensor_stack' (install
   it before this pkg)
 :nic: the network for gnss_lto's download of the assistance file
