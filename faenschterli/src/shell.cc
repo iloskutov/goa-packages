@@ -43,6 +43,8 @@
  *
  * The current notifications are also listed on the launcher page, above the
  * apps (a tap opens the app), and counted by a bell in the status bar.
+ * A GPS icon there shows that location is on (Chacheli's ROM "settings"),
+ * dimmed while no app uses it.
  *
  * The notification and the volume control hide themselves after a few
  * seconds, the call card when the call is no longer ringing. What is shown
@@ -248,7 +250,8 @@ static void _app_event(lv_event_t *e)
 
 struct Faenschterli::Status_bar : Lvgl_genode::Window::Ui
 {
-	lv_obj_t *_title = nullptr, *_network = nullptr, *_bars[4] { }, *_bell = nullptr;
+	lv_obj_t *_title = nullptr, *_network = nullptr, *_bars[4] { }, *_bell = nullptr,
+	         *_gnss = nullptr;
 	lv_obj_t *_clock = nullptr;
 
 	/* the time of the RTC, hours and minutes (UTC until a time zone is set) */
@@ -276,6 +279,33 @@ struct Faenschterli::Status_bar : Lvgl_genode::Window::Ui
 	}
 
 	Title _text { };
+
+	/* location, from Chacheli's "settings": on, and in use by an app */
+	bool _gnss_on = false, _gnss_active = false;
+
+	void _apply_gnss()
+	{
+		if (!_gnss) return;
+		lv_obj_set_hidden(_gnss, !_gnss_on);
+		lv_obj_set_style_text_opa(_gnss, _gnss_active ? LV_OPA_COVER : LV_OPA_40, 0);
+	}
+
+	/**
+	 * Show whether location is on: the GPS icon, dimmed while no app uses it
+	 *
+	 *   settings | ...
+	 *     + gnss | enabled: yes | active: yes | fix: 3d | used: 8 | visible: 12
+	 */
+	void gnss(Node const &settings)
+	{
+		using Value = String<16>;
+		_gnss_on = _gnss_active = false;
+		settings.with_optional_sub_node("gnss", [&] (Node const &g) {
+			Value const enabled = g.attribute_value("enabled", Value());
+			_gnss_on     = (enabled == "yes" || enabled == "partly");
+			_gnss_active = _gnss_on && g.attribute_value("active", false); });
+		_apply_gnss();
+	}
 
 	/* the network, from 'modem_link' ("network_state") */
 	Title _network_text { "No service" };
@@ -344,12 +374,17 @@ struct Faenschterli::Status_bar : Lvgl_genode::Window::Ui
 			lv_obj_set_style_bg_color(_bars[i], lv_color_white(), 0);
 		}
 
+		_gnss = lv_label_create(right);
+		lv_obj_set_style_text_font(_gnss, LV_FONT_DEFAULT, 0);
+		lv_label_set_text(_gnss, LV_SYMBOL_GPS);
+
 		_bell = lv_label_create(right);
 		lv_obj_set_style_text_font(_bell, LV_FONT_DEFAULT, 0);
 
 		lv_label_set_text(lv_label_create(right), LV_SYMBOL_BATTERY_FULL);
 
 		_apply_network();
+		_apply_gnss();
 		notes(_notes);
 	}
 
@@ -914,6 +949,7 @@ struct Faenschterli::Main : Action
 	Attached_rom_dataspace _notifications_rom { _env, "notifications" };
 	Attached_rom_dataspace _call_state_rom    { _env, "call_state" };
 	Attached_rom_dataspace _network_rom       { _env, "network_state" };
+	Attached_rom_dataspace _settings_rom      { _env, "settings" };
 
 	/* the names of the numbers telephony reports */
 	Contacts::Rom _contacts { _env };
@@ -1052,6 +1088,20 @@ struct Faenschterli::Main : Action
 		}
 		_network_rom.update();
 		_status.network(_network_rom.node());
+		_runtime.run();
+	}
+
+	Signal_handler<Main> _settings_handler {
+		_env.ep(), *this, &Main::_handle_settings };
+
+	void _handle_settings()
+	{
+		if (_runtime.in_lvgl()) {
+			Signal_transmitter(_settings_handler).submit();
+			return;
+		}
+		_settings_rom.update();
+		_status.gnss(_settings_rom.node());
 		_runtime.run();
 	}
 
@@ -1562,6 +1612,8 @@ struct Faenschterli::Main : Action
 		_contacts.sigh(_contacts_handler);
 		_network_rom      .sigh(_network_handler);
 		_handle_network();
+		_settings_rom     .sigh(_settings_handler);
+		_handle_settings();
 
 		/* what was there before the start is not new, but listed */
 		_notifications_rom.node().for_each_sub_node("notification", [&] (Node const &node) {

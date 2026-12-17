@@ -125,6 +125,7 @@ runtime | ram: 296M | caps: 1800 | binary: init
       + service ROM    | label: window_list   | + child report_rom
       + service Report | label: rules         | + child report_rom
       + service Report | label: focus_request | + child report_rom
+      + service ROM    | label: settings      | + parent | label: settings
       + service Gui    | label: keys          | + parent
       + service Gui                           | + child wm
       + any-service | + parent

@@ -6,7 +6,7 @@
  * A child of the shell's pkg, it runs with the shell. Pages as in
  * Android's Settings: the start page, Network & internet
  * (Wi-Fi and mobile data with their switches), Location (the GNSS
- * switch, on the start page), Wi-Fi (the switch, the
+ * switch and whether an app uses it), Wi-Fi (the switch, the
  * access points, the saved networks), Display (the screen timeout: no touch
  * and no key for that long turn the panel off and lock) and About phone. What they show comes
  * from Chacheli's ROM "settings"; a switch or a tap reports a request
@@ -185,13 +185,14 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 
 	lv_obj_t *_screen = nullptr;
 	lv_obj_t *_home = nullptr, *_network = nullptr, *_wifi = nullptr,
-	         *_saved = nullptr, *_display = nullptr, *_about = nullptr;
+	         *_saved = nullptr, *_display = nullptr, *_about = nullptr,
+	         *_location = nullptr;
 
 	lv_obj_t *_current = nullptr;
 
 	void _show(lv_obj_t *page)
 	{
-		lv_obj_t *pages[] = { _home, _network, _wifi, _saved, _display, _about };
+		lv_obj_t *pages[] = { _home, _network, _wifi, _saved, _display, _about, _location };
 		for (lv_obj_t *p : pages)
 			lv_obj_set_hidden(p, p != page);
 		_current = page;
@@ -203,6 +204,7 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 	static void _go_saved  (lv_event_t *e) { _main(e)._show(_main(e)._saved); }
 	static void _go_display(lv_event_t *e) { _main(e)._show(_main(e)._display); }
 	static void _go_about  (lv_event_t *e) { _main(e)._show(_main(e)._about); }
+	static void _go_location(lv_event_t *e) { _main(e)._show(_main(e)._location); }
 
 	/**
 	 * A full-screen page with a title, a back button unless 'back' is
@@ -459,11 +461,23 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 		if (enabled == "no")                          return "Off";
 		Text text { "On" };
 		_state.node().with_optional_sub_node("gnss", [&] (Node const &g) {
+			text = g.attribute_value("active", false) ? "On, in use" : "On, idle"; });
+		return text;
+	}
+
+	/* what the receiver does: it runs only while an app requests positions */
+	Text _gnss_status(Value const &enabled) const
+	{
+		if (enabled == "missing" || !enabled.valid()) return "Not available";
+		if (enabled == "no")                          return "Off";
+		Text text { "Idle, no app needs the location" };
+		_state.node().with_optional_sub_node("gnss", [&] (Node const &g) {
+			if (!g.attribute_value("active", false)) return;
 			Value const fix = g.attribute_value("fix", Value("none"));
 			unsigned const used    = g.attribute_value("used",    0u);
 			unsigned const visible = g.attribute_value("visible", 0u);
-			if (fix == "none") text = Text("On, no fix, ", visible, " satellites in view");
-			else               text = Text("On, ", fix, " fix with ", used, " satellites"); });
+			if (fix == "none") text = Text("Searching, ", visible, " satellites in view");
+			else               text = Text(fix, " fix with ", used, " satellites"); });
 		return text;
 	}
 
@@ -485,11 +499,11 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 
 
 	/*
-	 * Start page and Network & internet
+	 * Start page, Network & internet, and Location
 	 */
 
 	Row _home_network { }, _home_location { }, _home_display { }, _home_about { };
-	Row _wifi_row { }, _data_row { };
+	Row _wifi_row { }, _data_row { }, _gnss_row { }, _gnss_status_row { };
 
 	static void _wifi_switched(lv_event_t *e)
 	{
@@ -518,8 +532,7 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 		_home = _page("Settings", nullptr, content);
 
 		_home_network = _row(content, LV_SYMBOL_WIFI,     "Network & internet", false, _go_network);
-		_home_location = _row(content, LV_SYMBOL_GPS,     "Location",           true,  nullptr);
-		lv_obj_add_event_cb(_home_location.toggle, _gnss_switched, LV_EVENT_VALUE_CHANGED, this);
+		_home_location = _row(content, LV_SYMBOL_GPS,     "Location",           false, _go_location);
 		_home_display = _row(content, LV_SYMBOL_EYE_OPEN, "Display",            false, _go_display);
 		_home_about   = _row(content, LV_SYMBOL_CALL,     "About phone",        false, _go_about);
 
@@ -530,6 +543,13 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 
 		_data_row = _row(content, LV_SYMBOL_SHUFFLE, "Mobile data", true, nullptr);
 		lv_obj_add_event_cb(_data_row.toggle, _data_switched, LV_EVENT_VALUE_CHANGED, this);
+
+		_location = _page("Location", _go_home, content);
+
+		_gnss_row = _row(content, LV_SYMBOL_GPS, "Use location", true, nullptr);
+		lv_obj_add_event_cb(_gnss_row.toggle, _gnss_switched, LV_EVENT_VALUE_CHANGED, this);
+
+		_gnss_status_row = _row(content, nullptr, "Status", false, nullptr);
 	}
 
 	void _update_home()
@@ -540,7 +560,10 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 		                              _data_on() ? "data on" : "data off").string());
 		Value const gnss = _gnss_enabled();
 		_subtitle(_home_location, _gnss_text(gnss).string());
-		_set_switch(_home_location, gnss == "yes" || gnss == "partly", gnss != "missing");
+		_subtitle(_gnss_row, gnss == "missing" ? "Not available"
+		                   : gnss == "no"      ? "Off" : "Apps may use the location");
+		_set_switch(_gnss_row, gnss == "yes" || gnss == "partly", gnss != "missing");
+		_subtitle(_gnss_status_row, _gnss_status(gnss).string());
 
 		_subtitle(_home_display, Text("Screen timeout: ", _timeout_text()).string());
 		_subtitle(_home_about, _state.node().attribute_value("model", Value()).string());
