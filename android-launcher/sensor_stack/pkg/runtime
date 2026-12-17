@@ -3,6 +3,8 @@ runtime | ram: 300M | caps: 1200 | binary: init
   + android_chardev | name: aoc
   + fs | name: proprietary
   + report | name: motion
+  + report | name: sensors
+  + rom    | label: sensors_request
   + report | name: state
   + rtc
   + rm
@@ -142,6 +144,8 @@ runtime | ram: 300M | caps: 1200 | binary: init
       + libc
     + route
       + service Android_binder | + child sensors_hal
-      + service Report         | + parent | label: motion
+      + service Report         | label: motion  | + parent | label: motion
+      + service Report         | label: sensors | + parent | label: sensors
+      + service ROM            | label: sensors_request | + parent | label: sensors_request
       + any-service            | + parent
 -

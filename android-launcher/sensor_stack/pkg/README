@@ -17,6 +17,9 @@ Requirements:
   copy of the partition 'persist' the HAL reads at /mnt/vendor/persist,
   read-only: the sensors' calibration (persist/sensors/registry)
 :report motion: the channel of the system's report server
+:report sensors, rom sensors_request: the channels of the test sensors:
+  sensor_manager activates them while clients request them and reports
+  their latest events
 
 It provides 'android_binder': ISensorManager for 'gnss_stack', so install
 it before that one.

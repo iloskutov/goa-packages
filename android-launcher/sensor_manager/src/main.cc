@@ -22,6 +22,22 @@
  *   motion
  *   + accelerometer | x: -0.15 | y: 0.31 | z: 9.70      m/s^2
  *
+ * On request, it activates a set of sensors for tests and reports their
+ * latest events as report 'sensors' (the channel of that name): while
+ * clients report the channel 'sensors_request' (the ROM here, any new
+ * content is a request, every 30 s), until 'idle_timeout_s' (config,
+ * default 60) after the last request:
+ *
+ *   sensors | active: yes
+ *   + sensor | handle: 0x10001 | type: 1 | name: LSM6DSV Accelerometer
+ *            | events: 1234 | v0: 0.110 | v1: 0.284 | v2: 9.792
+ *
+ * 'v0'... are the event's values as the HAL gives them: three for a
+ * vector (Vec3), four for a quaternion (Vec4), one for a scalar, the count
+ * of the step counter as 'v0'. The wake-up events (proximity) are not
+ * acknowledged on the wake-lock queue, the multi-HAL times its wake lock
+ * out.
+ *
  * The event queue and the wake-lock queue are fast message queues (FMQ)
  * of libfmq in dataspaces of their own, passed as file descriptors. The
  * HAL wakes their readers by a futex on a word in the queue, which reaches
@@ -304,9 +320,131 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 
 	Expanding_reporter _motion { _env, "motion", "motion" };
 
+	using Text = String<128>;
+
+	/*
+	 * The sensors of the channel 'sensors', by type (wake-up: the sensor of
+	 * the type is one), active on request
+	 */
+	struct Test_sensor
+	{
+		int32_t  type;
+		bool     wake_up;
+		int32_t  handle;
+		Text     name;
+		unsigned long events;
+		bool     valid;
+		int8_t   tag;
+		float    v[4];
+		int64_t  steps;
+	};
+
+	enum { TEST_PERIOD_NS = 50*1000*1000 };
+
+	Test_sensor _tests[10] {
+		{ 1,     false, -1, { }, 0, false, 0, { }, 0 },   /* accelerometer */
+		{ 4,     false, -1, { }, 0, false, 0, { }, 0 },   /* gyroscope */
+		{ 2,     false, -1, { }, 0, false, 0, { }, 0 },   /* magnetic field */
+		{ 3,     false, -1, { }, 0, false, 0, { }, 0 },   /* orientation */
+		{ 5,     false, -1, { }, 0, false, 0, { }, 0 },   /* light */
+		{ 6,     false, -1, { }, 0, false, 0, { }, 0 },   /* pressure */
+		{ 8,     true,  -1, { }, 0, false, 0, { }, 0 },   /* proximity */
+		{ 19,    false, -1, { }, 0, false, 0, { }, 0 },   /* step counter */
+		{ 27,    false, -1, { }, 0, false, 0, { }, 0 },   /* device orientation */
+		{ 65539, false, -1, { }, 0, false, 0, { }, 0 },   /* barometer temperature */
+	};
+
+	Attached_rom_dataspace _config  { _env, "config" };
+	Attached_rom_dataspace _request { _env, "sensors_request" };
+
+	Signal_handler<Sensor_hal> _request_handler { _env.ep(), *this, &Sensor_hal::_handle_request };
+
+	Expanding_reporter _sensors_report { _env, "sensors", "sensors" };
+
+	unsigned const _idle_timeout_s =
+		_config.node().attribute_value("idle_timeout_s", 60U);
+
+	bool     _tests_active    = false;
+	uint64_t _last_request_ms = 0;
+	bool     _tests_changed   = false;
+
+	/* 'curr_time' would switch '_timer' to timeouts, without '_timer_handler' */
+	uint64_t _now_ms() { return _timer.elapsed_ms(); }
+
+	Test_sensor *_test(int32_t handle)
+	{
+		for (Test_sensor &t : _tests)
+			if (t.handle == handle && handle >= 0) return &t;
+		return nullptr;
+	}
+
+	void _set_tests_active(bool active)
+	{
+		_tests_active = active;
+		log("sensors for tests ", active ? "active" : "inactive");
+		for (Test_sensor &t : _tests)
+			if (t.handle >= 0) update(t.handle);
+		_tests_changed = true;
+	}
+
+	void _handle_request()
+	{
+		_request.update();
+		if (!_polling) return;
+		_last_request_ms = _now_ms();
+		if (!_tests_active) _set_tests_active(true);
+	}
+
+	void _check_test_timeout()
+	{
+		if (_tests_active && _now_ms() - _last_request_ms > _idle_timeout_s*1000ULL)
+			_set_tests_active(false);
+	}
+
+	void _store_test_event(Test_sensor &t, uint8_t const *e)
+	{
+		Genode::memcpy(&t.tag,   e + EVENT_TAG,   1);
+		Genode::memcpy(t.v,      e + EVENT_VALUE, sizeof(t.v));
+		Genode::memcpy(&t.steps, e + EVENT_VALUE, 8);
+		t.events++;
+		t.valid = true;
+		_tests_changed = true;
+	}
+
+	void _report_tests()
+	{
+		if (!_tests_changed) return;
+		_tests_changed = false;
+
+		_sensors_report.generate([&] (Generator &g) {
+			g.attribute("active", _tests_active);
+			for (Test_sensor const &t : _tests) {
+				if (t.handle < 0) continue;
+				g.node("sensor", [&] {
+					g.attribute("handle", String<16>(Hex(t.handle)));
+					g.attribute("type",   t.type);
+					g.attribute("name",   t.name);
+					g.attribute("events", t.events);
+					if (!t.valid) return;
+					if (t.tag == STEP_COUNT) {
+						g.attribute("v0", t.steps);
+						return;
+					}
+					unsigned const n = t.tag == VEC3 ? 3 : t.tag == VEC4 ? 4 : 1;
+					char const *names[] = { "v0", "v1", "v2", "v3" };
+					for (unsigned i = 0; i < n; i++) {
+						char buf[24];
+						snprintf(buf, sizeof(buf), "%.3f", double(t.v[i]));
+						g.attribute(names[i], String<24>(Cstring(buf)));
+					}
+				});
+			}
+		});
+	}
+
 	using Value = String<16>;
 
-	Value _reported[3] { };   /* the values of the last report */
+	Value _reported[3] { };   /* the values of the last report */   /* the values of the last report */
 
 	static Value _fmt(float v)
 	{
@@ -435,6 +573,9 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 			for (User *u : _users)
 				if (u && u->rate(handle, rate)) u->event(handle, e);
 
+			if (_tests_active)
+				if (Test_sensor *t = _test(handle)) _store_test_event(*t, e);
+
 			if (handle != _accel || type != SENSOR_TYPE_ACCELEROMETER) continue;
 
 			Genode::memcpy(v, e + EVENT_VALUE, sizeof(v));
@@ -442,6 +583,9 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 			got = true;
 		}
 		_events.read_ptr(r);
+
+		_check_test_timeout();
+		_report_tests();
 
 		if (!got) return;
 
@@ -455,8 +599,6 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 			for (User const *u : _users) if (u) u->log_state();
 		_polls++;
 	}
-
-	using Text = String<128>;
 
 	static Text _read_string(AParcel const *p)
 	{
@@ -503,6 +645,12 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 
 		if (type == SENSOR_TYPE_ACCELEROMETER && !(flags & FLAG_WAKE_UP) && _accel < 0)
 			_accel = handle;
+
+		for (Test_sensor &t : _tests)
+			if (t.type == type && t.wake_up == bool(flags & FLAG_WAKE_UP) && t.handle < 0) {
+				t.handle = handle;
+				t.name   = name;
+			}
 
 		log("sensor ", Hex(handle), " '", name, "' (", vendor, ") type ", type,
 		    " ", type_name, " range ", max_range, " resolution ", resolution,
@@ -557,6 +705,7 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 		_env(env), _ready_handler(ready_handler)
 	{
 		_timer.sigh(_timer_handler);
+		_request.sigh(_request_handler);
 		_connect();
 	}
 
@@ -627,6 +776,8 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 			rate.latency_ns = min(rate.latency_ns, r.latency_ns); };
 
 		if (handle == _accel) use({ 20*1000*1000, 0 });   /* channel 'motion', 50 Hz */
+
+		if (_tests_active && _test(handle)) use({ TEST_PERIOD_NS, 0 });
 
 		for (User const *u : _users) {
 			User::Rate r { };
