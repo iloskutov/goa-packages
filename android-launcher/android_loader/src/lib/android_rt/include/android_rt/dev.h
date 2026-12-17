@@ -87,6 +87,13 @@ namespace Android_rt {
 	unsigned dev_ready(int fd, bool probe, bool &chardev);
 
 	/**
+	 * Key of the readiness changes of a runtime descriptor for 'io_wait',
+	 * nullptr if it has none (VFS and socket descriptors, which change only
+	 * with changes without a key, or are polled)
+	 */
+	void const *dev_io_key(int fd);
+
+	/**
 	 * Hang-up detection for waits on chardev sessions
 	 *
 	 * A server that vanished sends no readiness signal, so a wait that

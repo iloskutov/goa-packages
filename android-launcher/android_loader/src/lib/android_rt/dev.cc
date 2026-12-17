@@ -144,10 +144,12 @@ int Android_rt::dev_timer_set(int fd, long value_ms, long interval_ms,
                               long &old_value_ms, long &old_interval_ms)
 {
 	long const now = io_now_ms();
+	void const *key = nullptr;
 	{
 		Genode::Mutex::Guard guard(mutex);
 		Dev_fd *d = lookup(fd);
 		if (!d || d->kind != Dev_fd::TIMERFD) { set_errno(9); return -1; }
+		key = d;
 		old_value_ms    = d->armed ? (d->deadline > now ? d->deadline - now : 1) : 0;
 		old_interval_ms = d->interval;
 		if (value_ms < 0) return 0;               /* gettime only */
@@ -156,7 +158,7 @@ int Android_rt::dev_timer_set(int fd, long value_ms, long interval_ms,
 		d->deadline = now + value_ms;
 		d->interval = interval_ms;
 	}
-	io_notify();                                  /* waiters re-cap their waits */
+	io_notify(key);                               /* waiters re-cap their waits */
 	return 0;
 }
 
@@ -324,19 +326,20 @@ int Android_rt::dev_epoll_ctl(int epfd, int op, int fd, uint32_t events, uint64_
 			if (op == ADD) { set_errno(17); return -1; }          /* EEXIST */
 			if (op == DEL) { e->watch[i] = e->watch[--e->watch_count]; return 0; }
 			e->watch[i].events = events; e->watch[i].data = data;
-			io_notify();   /* the new mask (or a freshly watched VFS fd) may already be ready */
+			io_notify(e);  /* the new mask (or a freshly watched VFS fd) may already be ready */
 			return 0;
 		}
 	if (op != ADD) { set_errno(2); return -1; }                  /* ENOENT */
 	if (e->watch_count == MAX_WATCH) { set_errno(28); return -1; }
 	e->watch[e->watch_count++] = { fd, events, data };
-	io_notify();           /* wake a concurrent epoll_wait so it re-checks (and re-arms the
+	io_notify(e);          /* wake a concurrent epoll_wait so it re-checks (and re-arms the
 	                          10 ms VFS poll if the added fd has no wake-up of its own) */
 	return 0;
 }
 
 
 static unsigned ready_locked(int fd, bool probe, bool &chardev);
+static void const *io_key_locked(int fd);
 
 
 int Android_rt::dev_epoll_wait(int epfd, uint32_t *events, uint64_t *datas,
@@ -358,11 +361,14 @@ int Android_rt::dev_epoll_wait(int epfd, uint32_t *events, uint64_t *datas,
 		bool vfs      = false;     /* VFS descriptors have no wake-up: re-check every 10 ms */
 		bool chardevs = false;     /* chardevs: probe for a vanished server per slice */
 		long timer    = -1;        /* ms until the first expiry of a watched timerfd */
+		Io_keys keys { };
 		{
 			Genode::Mutex::Guard guard(mutex);
 			Dev_fd *e = lookup(epfd);
 			if (!e || e->kind != Dev_fd::EPOLL) { set_errno(9); return -1; }
+			keys.add(e);
 			for (unsigned i = 0; i < e->watch_count && n < max; i++) {
+				keys.add(io_key_locked(e->watch[i].fd));
 				if (!is_dev_fd(e->watch[i].fd)) vfs = true;
 				if (Dev_fd *t = lookup(e->watch[i].fd))
 					if (t->kind == Dev_fd::TIMERFD && t->armed) {
@@ -393,7 +399,7 @@ int Android_rt::dev_epoll_wait(int epfd, uint32_t *events, uint64_t *datas,
 		if (vfs && (wait < 0 || wait > 10)) wait = 10;
 		if (timer >= 0 && (wait < 0 || wait > timer)) wait = int(timer) + 1;
 		wait = slice.cap(chardevs, wait);
-		slice.waited(chardevs, io_wait(gen, wait), wait);
+		slice.waited(chardevs, io_wait(gen, wait, keys), wait);
 	}
 }
 
@@ -466,6 +472,9 @@ static Chardev_file::Status chardev_io(int fd, unsigned need, int &err, auto con
 	Chardev_file *f = chardev_take(fd, err);
 	if (!f) return Status::ERROR;
 
+	Io_keys keys { };
+	keys.add(f->io_key());
+
 	Status s;
 	for (;;) {
 		s = attempt(*f);
@@ -497,7 +506,7 @@ static Chardev_file::Status chardev_io(int fd, unsigned need, int &err, auto con
 			if (r & need) break;                                        /* retry the operation */
 
 			int const wait = slice.cap(true, -1);
-			slice.waited(true, io_wait(gen, wait), wait);
+			slice.waited(true, io_wait(gen, wait, keys), wait);
 		}
 		Rt_trace::end("chardev_wait, status: ", unsigned(s));
 		if (s != Status::WOULD_BLOCK) break;
@@ -598,14 +607,15 @@ static ssize_t _dev_read(int fd, void *buf, size_t n)
 			unsigned const gen = io_generation();
 			if (d->counter) break;
 			if (d->nonblock) { mutex.release(); set_errno(11); return -1; }   /* EAGAIN */
-			mutex.release(); io_wait(gen, -1); mutex.acquire();
+			Io_keys keys { }; keys.add(d);
+			mutex.release(); io_wait(gen, -1, keys); mutex.acquire();
 			d = lookup(fd);   /* closed and reused meanwhile? */
 			if (!d || d->kind != Dev_fd::EVENTFD) { mutex.release(); set_errno(9); return -1; }
 		}
 		memcpy(buf, &d->counter, 8);
 		d->counter = 0;
 		mutex.release();
-		io_notify();                               /* writable/readable changed */
+		io_notify(d);                              /* writable/readable changed */
 		return 8;
 	}
 	if (d->kind == Dev_fd::TIMERFD) {
@@ -622,7 +632,8 @@ static ssize_t _dev_read(int fd, void *buf, size_t n)
 			}
 			if (d->nonblock) { mutex.release(); set_errno(11); return -1; }   /* EAGAIN */
 			long const left = d->armed ? d->deadline - now : -1;
-			mutex.release(); io_wait(gen, int(left) + (left >= 0 ? 1 : 0)); mutex.acquire();
+			Io_keys keys { }; keys.add(d);
+			mutex.release(); io_wait(gen, int(left) + (left >= 0 ? 1 : 0), keys); mutex.acquire();
 			d = lookup(fd);   /* closed and reused meanwhile? */
 			if (!d || d->kind != Dev_fd::TIMERFD) { mutex.release(); set_errno(9); return -1; }
 		}
@@ -639,7 +650,8 @@ static ssize_t _dev_read(int fd, void *buf, size_t n)
 			f.reader_waits();
 			if (f.readable()) continue;
 			Rt_trace::begin("fifo_wait, fd: ", fd, ", read");
-			mutex.release(); io_wait(gen, -1); mutex.acquire();
+			Io_keys keys { }; keys.add(f.io_key());
+			mutex.release(); io_wait(gen, -1, keys); mutex.acquire();
 			Rt_trace::end("fifo_wait");
 			d = lookup(fd);   /* closed and reused meanwhile? */
 			if (!d || d->kind != Dev_fd::FIFO) { mutex.release(); set_errno(9); return -1; }
@@ -656,12 +668,13 @@ static ssize_t _dev_read(int fd, void *buf, size_t n)
 				p.head = (p.head + len) % PIPE_SIZE;
 				p.count -= len;
 				mutex.release();
-				io_notify();                       /* the writer may continue */
+				io_notify(&p);                     /* the writer may continue */
 				return ssize_t(len);
 			}
 			if (!p.writers) { mutex.release(); return 0; }                   /* EOF */
 			if (d->nonblock) { mutex.release(); set_errno(11); return -1; }   /* EAGAIN */
-			mutex.release(); io_wait(gen, -1); mutex.acquire();
+			Io_keys keys { }; keys.add(&p);
+			mutex.release(); io_wait(gen, -1, keys); mutex.acquire();
 			d = lookup(fd);   /* closed and reused meanwhile? */
 			if (!d || d->kind != Dev_fd::PIPE_R) { mutex.release(); set_errno(9); return -1; }
 		}
@@ -690,10 +703,10 @@ static ssize_t pipe_write(int fd, void const *buf, size_t n)
 		p.count += len;
 		done    += len;
 
-		if (done == n) { mutex.release(); io_notify(); return ssize_t(n); }
+		if (done == n) { mutex.release(); io_notify(&p); return ssize_t(n); }
 		if (d->nonblock) {
 			mutex.release();
-			if (done) { io_notify(); return ssize_t(done); }
+			if (done) { io_notify(&p); return ssize_t(done); }
 			set_errno(11); return -1;                                        /* EAGAIN */
 		}
 		/*
@@ -703,8 +716,9 @@ static ssize_t pipe_write(int fd, void const *buf, size_t n)
 		 * Only an iteration that copies nothing (pipe already full on entry)
 		 * actually blocks, without notifying (nothing changed to notify about).
 		 */
-		if (len) { mutex.release(); io_notify(); mutex.acquire(); continue; }
-		mutex.release(); io_wait(gen, -1); mutex.acquire();
+		if (len) { mutex.release(); io_notify(&p); mutex.acquire(); continue; }
+		Io_keys keys { }; keys.add(&p);
+		mutex.release(); io_wait(gen, -1, keys); mutex.acquire();
 	}
 }
 
@@ -731,7 +745,8 @@ static ssize_t fifo_write(int fd, void const *buf, size_t n)
 		f.writer_waits();
 		if (f.room_for(n - done)) continue;
 		Rt_trace::begin("fifo_wait, fd: ", fd, ", write");
-		mutex.release(); io_wait(gen, -1); mutex.acquire();
+		Io_keys keys { }; keys.add(f.io_key());
+		mutex.release(); io_wait(gen, -1, keys); mutex.acquire();
 		Rt_trace::end("fifo_wait");
 	}
 }
@@ -767,7 +782,7 @@ static ssize_t _dev_write(int fd, void const *buf, size_t n)
 		if (n < 8) { set_errno(22); return -1; }
 		uint64_t v; memcpy(&v, buf, 8);
 		d->counter += v;
-		io_notify();
+		io_notify(d);
 		return 8;
 	}
 	if (d->kind == Dev_fd::EPOLL) { set_errno(22); return -1; }
@@ -910,6 +925,31 @@ unsigned Android_rt::dev_ready(int fd, bool probe, bool &chardev)
 {
 	Genode::Mutex::Guard guard(mutex);
 	return ready_locked(fd, probe, chardev);
+}
+
+
+static void const *io_key_locked(int fd)
+{
+	if (!is_dev_fd(fd) || is_sock_fd(fd)) return nullptr;
+	Dev_fd *d = lookup(fd);
+	if (!d) return nullptr;
+	switch (d->kind) {
+	case Dev_fd::CHARDEV: return d->chardev ? d->chardev->io_key() : nullptr;
+	case Dev_fd::FIFO:    return d->fifo    ? d->fifo->io_key()    : nullptr;
+	case Dev_fd::PIPE_R:
+	case Dev_fd::PIPE_W:  return &pipes[d->pipe];
+	case Dev_fd::EVENTFD:
+	case Dev_fd::TIMERFD:
+	case Dev_fd::EPOLL:   return d;
+	default:              return nullptr;
+	}
+}
+
+
+void const *Android_rt::dev_io_key(int fd)
+{
+	Genode::Mutex::Guard guard(mutex);
+	return io_key_locked(fd);
 }
 
 

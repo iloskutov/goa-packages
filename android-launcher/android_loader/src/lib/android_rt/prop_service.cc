@@ -152,6 +152,7 @@ bool Android_rt::prop_service_wait(Android_prop::Slot const *pi, uint32_t old,
 			if (left <= 0) return false;
 			wait_ms = int(left);
 		}
-		io_wait(gen, wait_ms);
+		Io_keys keys { }; keys.add(&service->signal);
+		io_wait(gen, wait_ms, keys);
 	}
 }

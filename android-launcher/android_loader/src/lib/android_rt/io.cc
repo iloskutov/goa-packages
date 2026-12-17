@@ -21,10 +21,21 @@ using namespace Android_rt;
 
 namespace {
 
-	Genode::Env    *genode_env;
-	pthread_mutex_t io_mutex;
-	pthread_cond_t  io_cond;
-	unsigned        generation;
+	Genode::Env       *genode_env;
+	pthread_mutex_t    io_mutex;
+	pthread_condattr_t io_condattr;   /* CLOCK_MONOTONIC */
+	unsigned           generation;
+
+	/* io waiters, each on the stack of its thread, with its own condition */
+	struct Io_waiter
+	{
+		Android_rt::Io_keys const *keys;      /* nullptr: any change */
+		pthread_cond_t             cond;
+		bool                       woken;
+		Io_waiter                 *next;
+	};
+
+	Io_waiter *io_waiters;
 
 	/* futex: the waiters, each on the stack of its thread */
 	struct Futex_waiter
@@ -47,9 +58,9 @@ namespace {
 			Genode::Signal s = receiver->wait_for_signal();
 			Rt_trace::instant("io_signal, ctx: ", Genode::Hex(Genode::addr_t(s.context())),
 			                  ", num: ", s.num());
-			if (Io_signal *ctx = static_cast<Io_signal *>(s.context()))
-				__atomic_store_n(&ctx->stale, 1u, __ATOMIC_RELEASE);
-			io_notify();
+			Io_signal *ctx = static_cast<Io_signal *>(s.context());
+			if (ctx) __atomic_store_n(&ctx->stale, 1u, __ATOMIC_RELEASE);
+			io_notify(ctx);
 		}
 		return nullptr;
 	}
@@ -61,13 +72,10 @@ void Android_rt::init_genode(Genode::Env &e)
 	genode_env = &e;
 
 	pthread_mutex_init(&io_mutex, nullptr);
-	pthread_condattr_t attr;
-	pthread_condattr_init(&attr);
-	pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
-	pthread_cond_init(&io_cond, &attr);
+	pthread_condattr_init(&io_condattr);
+	pthread_condattr_setclock(&io_condattr, CLOCK_MONOTONIC);
 	pthread_mutex_init(&futex_mutex, nullptr);
-	pthread_cond_init(&futex_cond, &attr);
-	pthread_condattr_destroy(&attr);
+	pthread_cond_init(&futex_cond, &io_condattr);
 
 	receiver.construct();
 	pthread_t t;
@@ -90,14 +98,25 @@ Genode::Env &Android_rt::env() { return *genode_env; }
 unsigned Android_rt::io_generation() { return __atomic_load_n(&generation, __ATOMIC_ACQUIRE); }
 
 
-void Android_rt::io_notify()
+static void notify(void const *key)
 {
+	unsigned woken = 0;
 	pthread_mutex_lock(&io_mutex);
 	unsigned const gen = __atomic_add_fetch(&generation, 1u, __ATOMIC_ACQ_REL);
-	pthread_cond_broadcast(&io_cond);
+	for (Io_waiter *w = io_waiters; w; w = w->next)
+		if (!w->woken && (!key || !w->keys || w->keys->any || w->keys->has(key))) {
+			w->woken = true;
+			pthread_cond_signal(&w->cond);
+			woken++;
+		}
 	pthread_mutex_unlock(&io_mutex);
-	Rt_trace::instant("io_notify, gen: ", gen);
+	Rt_trace::instant("io_notify, gen: ", gen, ", key: ", Genode::Hex(Genode::addr_t(key)),
+	                  ", woken: ", woken);
 }
+
+
+void Android_rt::io_notify()                 { notify(nullptr); }
+void Android_rt::io_notify(void const *key)  { notify(key); }
 
 
 long Android_rt::io_now_ms()
@@ -108,7 +127,7 @@ long Android_rt::io_now_ms()
 }
 
 
-bool Android_rt::io_wait(unsigned seen, int timeout_ms)
+static bool wait(unsigned seen, int timeout_ms, Android_rt::Io_keys const *keys)
 {
 	timespec deadline { };
 	if (timeout_ms > 0) {
@@ -118,18 +137,38 @@ bool Android_rt::io_wait(unsigned seen, int timeout_ms)
 		if (deadline.tv_nsec >= 1000000000) { deadline.tv_sec++; deadline.tv_nsec -= 1000000000; }
 	}
 
-	Rt_trace::begin("io_wait, seen: ", seen, ", timeout_ms: ", timeout_ms);
+	Rt_trace::begin("io_wait, seen: ", seen, ", timeout_ms: ", timeout_ms,
+	                ", keys: ", keys ? keys->count : 0);
 	pthread_mutex_lock(&io_mutex);
-	int r = 0;
-	while (io_generation() == seen && r == 0 && timeout_ms != 0)
-		r = timeout_ms < 0 ? pthread_cond_wait(&io_cond, &io_mutex)
-		                   : pthread_cond_timedwait(&io_cond, &io_mutex, &deadline);
-	unsigned const gen = io_generation();
-	bool const changed = gen != seen;
+
+	/* a change since the snapshot, of whatever key: the caller re-checks */
+	bool changed = io_generation() != seen;
+
+	if (!changed && timeout_ms != 0) {
+		Io_waiter w { keys, { }, false, io_waiters };
+		pthread_cond_init(&w.cond, &io_condattr);
+		io_waiters = &w;
+
+		int r = 0;
+		while (!w.woken && r == 0)
+			r = timeout_ms < 0 ? pthread_cond_wait(&w.cond, &io_mutex)
+			                   : pthread_cond_timedwait(&w.cond, &io_mutex, &deadline);
+		changed = w.woken;
+
+		for (Io_waiter **p = &io_waiters; *p; p = &(*p)->next)
+			if (*p == &w) { *p = w.next; break; }
+		pthread_cond_destroy(&w.cond);
+	}
 	pthread_mutex_unlock(&io_mutex);
-	Rt_trace::end("io_wait, woken: ", changed ? 1 : 0, ", gen: ", gen);
+	Rt_trace::end("io_wait, woken: ", changed ? 1 : 0, ", gen: ", io_generation());
 	return changed;
 }
+
+
+bool Android_rt::io_wait(unsigned seen, int timeout_ms) { return wait(seen, timeout_ms, nullptr); }
+
+bool Android_rt::io_wait(unsigned seen, int timeout_ms, Io_keys const &keys) {
+	return wait(seen, timeout_ms, &keys); }
 
 
 /*

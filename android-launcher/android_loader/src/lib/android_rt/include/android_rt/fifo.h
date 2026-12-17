@@ -80,6 +80,11 @@ class Android_rt::Fifo_file : Genode::Noncopyable
 		bool room_for(size_t n) const { return _ring->room_for(n); }
 
 		/**
+		 * Key of the readiness changes of this file (see io.h)
+		 */
+		void const *io_key() const { return &_signal; }
+
+		/**
 		 * poll() readiness as of dev_ready(): bit 0 readable, bit 1
 		 * writeable, bit 2 hang-up; marks the waiting sides, as the
 		 * caller waits if nothing is ready

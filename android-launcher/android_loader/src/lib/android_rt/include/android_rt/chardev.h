@@ -105,6 +105,11 @@ class Android_rt::Chardev_file : Genode::Noncopyable
 		Status ioctl(unsigned long cmd, void *arg, long &ret, int &err);
 
 		/**
+		 * Key of the readiness changes of this file (see io.h)
+		 */
+		void const *io_key() const { return &_signal; }
+
+		/**
 		 * READABLE | WRITABLE | HANGUP, re-read from the server only after a
 		 * readiness signal, an own operation or a 'probe()', and not while
 		 * an ioctl is in flight

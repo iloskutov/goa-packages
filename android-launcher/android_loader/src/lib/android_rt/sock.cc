@@ -182,7 +182,8 @@ int Android_rt::sock_accept(int fd, int)
 			if (!s->listening) { set_errno(Netif::E_INVAL);  return -1; }
 			if (s->nonblock)   { set_errno(Netif::E_AGAIN);  return -1; }
 		}
-		io_wait(gen, -1);          /* no client ever connects: until close */
+		Io_keys none { };
+		io_wait(gen, -1, none);    /* no client ever connects: until close */
 	}
 }
 
@@ -219,7 +220,8 @@ static ssize_t silent_recv(int fd, int flags)
 			if (!s) { set_errno(E_BADF); return -1; }   /* closed while waiting */
 			if (s->nonblock || (flags & MSG_DONTWAIT_)) { set_errno(Netif::E_AGAIN); return -1; }
 		}
-		io_wait(gen, -1);
+		Io_keys none { };
+		io_wait(gen, -1, none);    /* nothing arrives: until close */
 	}
 }
 

@@ -323,12 +323,14 @@ extern "C" {
 			int  ready = 0;
 			bool vfs_fds = false, chardevs = false;
 			long timer = -1;                     /* ms until a timerfd's expiry */
+			Io_keys keys { };
 			for (unsigned long i = 0; i < n; i++) {
 				pfd[i].revents = 0;
 				if (pfd[i].fd < 0) continue;
 				if (is_dev_fd(pfd[i].fd)) {
 					long const left = dev_timer_left_ms(pfd[i].fd);
 					if (left >= 0 && (timer < 0 || left < timer)) timer = left;
+					keys.add(dev_io_key(pfd[i].fd));
 					bool c = false;
 					unsigned const r = dev_ready(pfd[i].fd, slice.probe, c);
 					chardevs |= c;
@@ -356,7 +358,7 @@ extern "C" {
 			if (vfs_fds && (wait < 0 || wait > 10)) wait = 10;
 			if (timer >= 0 && (wait < 0 || wait > timer)) wait = int(timer) + 1;
 			wait = slice.cap(chardevs, wait);
-			slice.waited(chardevs, io_wait(gen, wait), wait);
+			slice.waited(chardevs, io_wait(gen, wait, keys), wait);
 		}
 	}
 
@@ -585,6 +587,7 @@ extern "C" {
 			bool vfs_fds  = false;
 			bool chardevs = false;
 			long timer    = -1;                  /* ms until a timerfd's expiry */
+			Io_keys keys { };
 			unsigned long r_out[16] = { }, w_out[16] = { };
 			for (int fd = 0; fd < nfds && fd < 1024; fd++) {
 				bool const want_r = rd && ((rd[fd / 64] >> (fd % 64)) & 1);
@@ -594,6 +597,7 @@ extern "C" {
 				if (is_dev_fd(fd)) {
 					long const left = dev_timer_left_ms(fd);
 					if (left >= 0 && (timer < 0 || left < timer)) timer = left;
+					keys.add(dev_io_key(fd));
 					bool c = false;
 					r = dev_ready(fd, slice.probe, c);
 					chardevs |= c;
@@ -625,7 +629,7 @@ extern "C" {
 			if (vfs_fds && (wait < 0 || wait > 10)) wait = 10;
 			if (timer >= 0 && (wait < 0 || wait > timer)) wait = int(timer) + 1;
 			wait = slice.cap(chardevs, wait);
-			slice.waited(chardevs, io_wait(gen, wait), wait);
+			slice.waited(chardevs, io_wait(gen, wait, keys), wait);
 		}
 	}
 
