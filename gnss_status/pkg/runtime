@@ -4,6 +4,7 @@ runtime | ram: 64M | caps: 300 | binary: gnss_status_app
   + timer
   + rtc
   + rom | label: gnss_state
+  + report | name: gnss_request
 + content
   + rom ld.lib.so
   + rom gnss_status_app

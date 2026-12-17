@@ -12,7 +12,9 @@
  *     + satellite | system: GPS | id: 4 | band: L1 | cn0: 46 | used: yes
  *
  * Values are shown as given; a missing one as a dash. Below the time of
- * the receiver, the system time (UTC as well), to compare them.
+ * the receiver, the system time (UTC as well), to compare them. While the
+ * app runs, it requests positions (gnss_client/request.h): GNSS runs on
+ * demand.
  */
 
 /*
@@ -21,6 +23,7 @@
 
 #include <base/attached_rom_dataspace.h>
 #include <libc/component.h>
+#include <gnss_client/request.h>
 
 #include <time.h>
 
@@ -355,10 +358,13 @@ struct Gnss_status::Main : Lvgl_genode::Window::Ui
 	Lvgl_genode::Runtime _runtime;
 	Lvgl_genode::Window  _window;
 
+	/* GNSS runs while the app does */
+	Gnss::Request _gnss_request;
+
 	Main(Genode::Env &env)
 	:
 		_env(env), _ttf(env, "LiberationSans-Regular.ttf"), _rom(env, "gnss_state"),
-		_runtime(env), _window(env, _runtime, *this, "")
+		_runtime(env), _window(env, _runtime, *this, ""), _gnss_request(env)
 	{
 		_rom.sigh(_gnss_handler);
 

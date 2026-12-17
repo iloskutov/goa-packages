@@ -6,3 +6,5 @@ _/api/input_session
 _/api/framebuffer_session
 _/api/timer_session
 _/api/lvgl
+_/api/report_session
+_/api/gnss_client
