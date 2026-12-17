@@ -1,0 +1,18 @@
+Sensors: a test app of the phone's sensors
+
+While it runs, the app requests the test sensors of 'sensor_manager'
+(project 'android-launcher', pkg 'sensor_stack') on the channel
+'sensors_request', at once and every 30 s; sensor_manager activates them
+and reports their latest events as the ROM 'sensors':
+
+! sensors | active: yes
+!   + sensor | handle: 0x10001 | type: 1 | name: LSM6DSV Accelerometer
+!            | events: 1234 | v0: 0.110 | v1: 0.284 | v2: 9.792
+
+A card per sensor: the raw values with their unit, the events per second,
+and a view: bars of x, y, and z (accelerometer, gyroscope, magnetometer with
+its heading), a compass (orientation), the light on a log scale, the
+altitude of the pressure, near or far (proximity), the step count, the
+device orientation, the barometer's temperature.
+
+ROM: the font 'LiberationSans-Regular.ttf'.
