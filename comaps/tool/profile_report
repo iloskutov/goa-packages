@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+#
+# The sampling profiler of CoMaps on Genode/Linux (config 'linux_profile',
+# see genode/app/linux_crash.cc)
+#
+#   tool/profile_report sample [<label>] [<hz>]     # take samples until it ends
+#   tool/profile_report dump [<label>]              # print the counts, reset them
+#   tool/profile_report report <log> [<top>]        # symbolize each dump of a log
+#
+# 'sample' sends SIGPROF to the threads of the component that run (state R),
+# <hz> times a second (default 250): a sample of CPU time per running thread.
+#
+# A dump is the samples since the start or the previous dump. The report
+# names the functions with the debug information of the libraries (the
+# addresses of 'ld_verbose' in the log): of the build of 'comaps', of the
+# Genode build directory, and of the Goa projects of 'goa-packages' and
+# 'ladybird-genode' (*.debug).
+#
+import collections, ctypes, glob, os, re, subprocess, sys, time
+
+CM_DIR = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
+GENODE = os.path.realpath(os.path.join(CM_DIR, "../../genode-pub"))
+A2L = "/usr/local/genode/tool/25.05/bin/genode-aarch64-addr2line"
+NM = "/usr/local/genode/tool/25.05/bin/genode-aarch64-nm"
+
+
+SIGVTALRM, SIGPROF = 26, 27
+
+
+def find(label):
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            cmdline = open(f"/proc/{pid}/cmdline").read().replace("\0", " ").strip()
+        except OSError:
+            continue
+        if cmdline == f"[Genode] init -> {label}":
+            return int(pid)
+    return None
+
+
+def dump(label):
+    pid = find(label)
+    if pid is None:
+        sys.exit(f"no component '{label}'")
+    os.kill(pid, SIGVTALRM)
+
+
+def sample(label, hz):
+    libc = ctypes.CDLL(None, use_errno=True)
+    # a component started after this tool, not one of an earlier run that ends
+    old, pid = find(label), None
+    while pid is None or pid == old:
+        pid = find(label)
+        if old and not os.path.exists(f"/proc/{old}"):
+            old = None
+        time.sleep(0.2)
+
+    # SIGPROF kills the component until it catches it
+    def caught():
+        try:
+            status = open(f"/proc/{pid}/status").read()
+        except OSError:
+            return True
+        mask = int(next(l.split()[1] for l in status.splitlines() if l.startswith("SigCgt:")), 16)
+        return mask & (1 << (SIGPROF - 1))
+    while not caught():
+        time.sleep(0.2)
+    period = 1.0 / hz
+    while os.path.exists(f"/proc/{pid}"):
+        next_tick = time.monotonic() + period
+        try:
+            tids = os.listdir(f"/proc/{pid}/task")
+        except OSError:
+            break
+        for tid in tids:
+            try:
+                state = open(f"/proc/{pid}/task/{tid}/stat").read().rsplit(")", 1)[1].split()[0]
+            except OSError:
+                continue
+            if state == "R":
+                libc.syscall(131, pid, int(tid), SIGPROF)  # tgkill
+        time.sleep(max(0, next_tick - time.monotonic()))
+
+
+def debug_file(lib):
+    """the file with the symbols of 'lib', None if none"""
+    name = "ld-linux.lib.so" if lib == "ld.lib.so" else lib
+    base = name[:-len(".lib.so")]
+    candidates = [f"{CM_DIR}/comaps/var/build/arm_v8a/cmake/genode/app/{name}",
+                  f"{GENODE}/build/arm_v8a_linux/var/libcache/{base}/{name}"]
+    for root in (f"{GENODE}/../goa-packages", f"{GENODE}/../apps_ports/ladybird-genode"):
+        candidates += glob.glob(f"{root}/*/var/build/arm_v8a/{name}.debug")
+    if lib == "mesa26_gpu.lib.so":
+        candidates += glob.glob(f"{GENODE}/../goa-packages/mesa26/var/build/arm_v8a/mesa26_gpu-softpipe.lib.so")
+    for c in candidates:
+        if os.path.exists(c):
+            return c
+    return None
+
+
+class Symbols:
+    def __init__(self, log):
+        # the load addresses of 'ld_verbose'
+        self.ranges = []
+        for m in re.finditer(r"\]\s+(0x[0-9a-f]+) \.\. (0x[0-9a-f]+): (\S+\.so)", log):
+            r = (int(m.group(1), 16), int(m.group(2), 16), m.group(3))
+            if r not in self.ranges:
+                self.ranges.append(r)
+        self.cache = {}
+
+    def lib_of(self, addr):
+        for start, end, name in self.ranges:
+            if start <= addr <= end:
+                # ld.lib.so is linked to its load address
+                return name, addr if name == "ld.lib.so" else addr - start
+        return "?", addr
+
+    def resolve(self, addrs):
+        """function names of the addresses, by library in one addr2line each"""
+        by_lib = collections.defaultdict(list)
+        for a in addrs:
+            if a not in self.cache:
+                lib, off = self.lib_of(a)
+                by_lib[lib].append((a, off))
+        for lib, items in by_lib.items():
+            path = debug_file(lib) if lib != "?" else None
+            names = ["??"] * len(items)
+            if path:
+                out = subprocess.run([A2L, "-f", "-C", "-e", path] + [hex(o) for _, o in items],
+                                     capture_output=True, text=True).stdout.splitlines()
+                names = out[0::2]
+            for (a, off), name in zip(items, names):
+                if name == "??":
+                    name = f"{lib}+{off:#x}"
+                self.cache[a] = (lib, short(name))
+        return {a: self.cache[a] for a in addrs}
+
+
+def short(name):
+    """a function name without its parameters and templates"""
+    depth, out = 0, ""
+    for c in name:
+        if c in "<(":
+            depth += 1
+        elif c in ">)":
+            depth -= 1
+        elif depth == 0:
+            out += c
+    return out.replace("[abi:cxx11]", "").strip() or name
+
+
+def report(path, top):
+    log = open(path, errors="replace").read()
+    log = re.sub(r"\x1b\[[0-9;]*m", "", log)
+    syms = Symbols(log)
+
+    dumps, cur = [], None
+    for m in re.finditer(r"comaps: prof (thread|self|total|end)(.*)", log):
+        kind, rest = m.group(1), m.group(2).split()
+        if cur is None:
+            cur = {"threads": {}, "self": [], "total": []}
+        if kind == "thread":
+            cur["threads"][int(rest[0])] = (int(rest[1]), int(rest[2]))
+        elif kind in ("self", "total"):
+            cur[kind].append((int(rest[0], 16), int(rest[1])))
+        else:
+            cur["lost"] = int(rest[-1])
+            dumps.append(cur)
+            cur = None
+
+    for n, d in enumerate(dumps, 1):
+        samples = sum(s for _, s in d["threads"].values())
+        print(f"=== dump {n}: {samples} samples, {d.get('lost', 0)} lost")
+        if not samples:
+            continue
+        mask = (1 << 48) - 1
+        names = syms.resolve({k & mask for k, _ in d["self"]} | {a for a, _ in d["total"]})
+
+        by_lib, by_func = collections.Counter(), collections.Counter()
+        by_thread = collections.defaultdict(collections.Counter)
+        for key, count in d["self"]:
+            lib, func = names[key & mask]
+            by_lib[lib] += count
+            by_func[(lib, func)] += count
+            by_thread[(key >> 48) - 1][func] += count
+
+        print("\n  threads (samples, the functions they spend most in):")
+        for tidx, (tid, count) in sorted(d["threads"].items(), key=lambda t: -t[1][1]):
+            if count * 100 < samples:
+                continue
+            tops = ", ".join(f"{f} {c * 100 // count}%" for f, c in by_thread[tidx].most_common(3))
+            print(f"  {count * 100 / samples:5.1f}%  tid {tid:<8} {tops}")
+
+        print("\n  libraries (self):")
+        for lib, count in by_lib.most_common():
+            if count * 200 >= samples:
+                print(f"  {count * 100 / samples:5.1f}%  {lib}")
+
+        print(f"\n  functions (self), top {top}:")
+        for (lib, func), count in by_func.most_common(top):
+            print(f"  {count * 100 / samples:5.1f}%  {func}  [{lib}]")
+
+        # inclusive: each address of a stack once, summed by function (an
+        # upper bound for recursive functions or several calls on one stack)
+        incl = collections.Counter()
+        for a, count in d["total"]:
+            lib, func = names[a]
+            incl[(lib, func)] += count
+        print(f"\n  functions (inclusive, via frame pointers), top {top}:")
+        for (lib, func), count in incl.most_common(top):
+            print(f"  {min(count, samples) * 100 / samples:5.1f}%  {func}  [{lib}]")
+        print()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 2 and sys.argv[1] == "sample":
+        sample(sys.argv[2] if len(sys.argv) > 2 else "comaps", int(sys.argv[3]) if len(sys.argv) > 3 else 250)
+    elif len(sys.argv) >= 2 and sys.argv[1] == "dump":
+        dump(sys.argv[2] if len(sys.argv) > 2 else "comaps")
+    elif len(sys.argv) >= 3 and sys.argv[1] == "report":
+        report(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 25)
+    else:
+        sys.exit(__doc__ or "usage: tool/profile_report dump [<label>] | report <log> [<top>]")

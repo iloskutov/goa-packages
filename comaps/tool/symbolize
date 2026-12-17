@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+#
+# Symbolize the crash report of Ladybird on Genode/Linux
+#
+#   tool/symbolize <log> [<dir with the binaries>...]
+#
+# The log needs the load addresses that ld.lib.so prints with 'ld_verbose'.
+#
+import re, subprocess, sys, os
+
+log = open(sys.argv[1], errors='replace').read()
+dirs = sys.argv[2:]
+
+ranges = []
+for m in re.finditer(r'\]\s+(0x[0-9a-f]+) \.\. (0x[0-9a-f]+): (\S+)', log):
+    ranges.append((int(m.group(1), 16), int(m.group(2), 16), m.group(3)))
+
+ranges.sort(key=lambda r: r[1] - r[0])
+
+def find(name):
+    for d in dirs:
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            return p
+    return None
+
+def symbolize(addr, is_return):
+    for start, end, name in ranges:
+        if start <= addr < end:
+            path = find(name)
+            offset = addr - start - (4 if is_return else 0)
+            # the main binary is linked at its load address, libraries at zero
+            if name == 'ladybird' or name == 'binary':
+                offset = addr - (4 if is_return else 0)
+            if not path:
+                return f'{name}+{offset:#x}'
+            out = subprocess.run(['llvm-symbolizer', '--obj', path, '--no-inlines', '--demangle',
+                                  f'{offset:#x}'], capture_output=True, text=True).stdout.split('\n')
+            return f'{name}+{offset:#x} {out[0]} {out[1] if len(out) > 1 else ""}'
+    return '?'
+
+for m in re.finditer(r'(pc|lr|frame \d+:?) (0x[0-9a-f]+)', log):
+    print(f'{m.group(1):9} {m.group(2):14} {symbolize(int(m.group(2), 16), m.group(1) != "pc")}')

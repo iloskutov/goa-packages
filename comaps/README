@@ -1,0 +1,232 @@
+CoMaps on Genode
+
+The offline map CoMaps (https://codeberg.org/comaps/comaps, a fork of Organic
+Maps) as a Goa project for Genode, after the port 'ladybird-genode'. The first
+target is Genode on Linux (base-linux) on arm64, then MüesliOS on the Google
+Pixel 7.
+
+State: the map is drawn by CoMaps' renderer 'drape' with OpenGL ES 3.1 of
+Mesa (softpipe) into a Gui session, and is moved, zoomed and tapped
+(selection) by pointer, wheel, touch and keys (+/- and PgUp/PgDn zoom).
+It runs on Genode on Linux and, as the pkg 'comaps' ("CoMaps"), on
+MüesliOS on the Google Pixel 7. Until the first frame of the map, the window
+shows the splash of CoMaps' Android app (logo, name, "Map data from
+OpenStreetMap"). Over the map, in a translucent window, the user interface
+of LVGL (genode/app/ui.hpp):
+
+* the top bar: the search field and the menu (Maps, Bookmarks, Map style,
+  Record track),
+* zoom buttons,
+* the position button: off (grey), looking for the position (amber), the
+  position shown (blue), followed (green),
+* a bar with the region at the center of the map and its map to download
+  (cancel, retry, update), shown from zoom 10 on,
+* the search: a field for the keys of a keyboard (on MüesliOS the
+  shell's on-screen keyboard), CoMaps' categories while it is empty, the
+  results with their kind, address and distance; a tap shows a result and
+  its place page, Enter (or back) shows all results on the map,
+* the place page of a tapped or found object: its kind, address, opening
+  hours, contacts, coordinates and distance; the route to or from it, a
+  stop on the route, a bookmark (added to the last list, or deleted),
+* the route: by car, on foot, by bicycle or public transport, its length,
+  time and arrival; maps the route needs are downloaded by one tap and the
+  route is built again; a route by public transport lists its steps (walks,
+  lines in their colours with number and time, stops),
+* the navigation from the position: the next turn and its distance, the
+  next street, the time, distance and arrival, the speed limit,
+* "Maps": the countries and their regions with size and state, a tap
+  downloads, cancels or updates a map, a long press deletes it,
+* "Bookmarks": the lists, their bookmarks and tracks, a tap shows one, a
+  long press deletes it,
+* "Record track": records the positions; the REC
+  button shows length and time, its sheet the ascent and descent, "Stop and
+  save" adds the track to the last list, "Discard" drops it,
+* "Map style": the map mode, one of default, walking, cycling, driving and
+  public transport (with its transit lines), and the layers: outdoors,
+  contour lines, 3D buildings, dark, imperial units.
+
+Maps are downloaded with libcurl (TLS of openssl3) from CoMaps' servers, the
+position comes from the GNSS of MüesliOS. Not yet: editing of OSM data,
+spoken directions, links of the place page (no browser).
+
+'COMAPS_GNSS_WALK=1 tool/run_linux comaps_linux' feeds a walk to the east
+through Berlin as position (dynamic_rom), to test navigation and tracks.
+'COMAPS_LX_FS=1' keeps the maps in a File_system of lx_fs instead of RAM,
+like the store of MüesliOS.
+
+:comaps:  The Goa project: 'comaps' (executable) and 'comaps_app.lib.so',
+          the pkg 'comaps', the raw archive with the data.
+:patches: 'comaps-genode.patch', the changes of CoMaps, the commits of the
+          branch 'genode' of the clone 'tmp/upstream'.
+:run:     'comaps_linux.run', the scenario for Genode on Linux.
+:tool:    Helpers, see below.
+:tmp:     The clone of upstream with its generated data (not kept in git).
+
+
+The pkg
+~~~~~~~
+
+The pkg 'comaps' runs CoMaps with the GPU of the system (Mesa's driver of
+the parent's 'gpu', on the Pixel 7 panfrost), the network, and the file
+system 'maps' for the downloaded maps and the settings: on MüesliOS a
+directory of the store, so the maps stay across restarts. The data
+(drawing rules, symbols, fonts, the world map; 120 MB) is the raw archive
+'comaps_data.tar', mounted read-only at /data.
+
+
+Dependencies
+~~~~~~~~~~~~
+
+What CoMaps needs, and what the port uses:
+
+:OpenGL ES 3 + EGL:  'mesa26' of 'goa-packages' (egl26, mesa26, libdrm26 and
+                     the back ends mesa26_gpu-softpipe/-panfrost).
+:ICU:                depot 'icu' (78), the data 'icudt78l.dat' (raw archive).
+:FreeType:           depot 'freetype213' (needs libpng.lib.so).
+:HarfBuzz:           CoMaps' own copy (3party/harfbuzz), the depot's API lacks
+                     'hb-ft.h'.
+:zlib, libc, stdcxx: Genode.
+:boost:              headers only, from CoMaps' submodule.
+:Qt:                 only in 'libs/platform' and the desktop UI: replaced by
+                     'platform_genode.cpp', 'gui_thread_genode.cpp'.
+:HTTP:               'curl8', 'openssl3', 'libpsl' of 'ladybird-genode'
+                     (http_client_genode.cpp, http_thread_genode.cpp), the
+                     root certificates in /etc/ssl/certs.
+:UI:                 'lvgl' of 'goa-packages' (translucent windows), Roboto of
+                     CoMaps' data.
+:location:           the location service of MüesliOS: the ROM 'location',
+                     requested (location_client, accuracy 'high', every
+                     second) while the position button is not off or a
+                     track is recorded.
+
+Requirements of the system (as in 'comaps_linux.run', not yet trimmed): 1500 MB
+of RAM (the libc copies files mapped with MAP_PRIVATE into RAM), 6000 caps,
+two Gui sessions (map, interface), a Timer, a Nic session (DHCP via vfs_lwip),
+entropy (/dev/random), a file system with the data (read-only, 120 MB) and a
+writable one for settings and maps. The Linux scenario keeps the maps in
+RAM: they are gone after a restart; the pkg keeps them in its file system.
+
+All HTTP transfers run on one thread of curl with one multi handle, which
+saves a thread and two pipes per request.
+
+Genode's base needs a fix (in 'genode-pub', not yet upstream): a pipe that a
+thread other than the entrypoint closes could deadlock the entrypoint
+("deadlock ahead"). The close runs as a monitor job of the libc in the
+entrypoint's I/O progress, vfs_pipe destroys its Io_signal_handler there,
+and dissolving it waits for the destroy mutex of the signal context, which
+the entrypoint still held: 'Signal_proxy_component::signal' kept the Signal
+of the dispatched I/O signal alive during the I/O progress. The fix
+releases it before ('repos/base/src/lib/base/entrypoint.cc').
+
+
+Prerequisites
+~~~~~~~~~~~~~
+
+* As for Ladybird of this repository: the Genode tree 'genode-pub' with its
+  build directory 'build/arm_v8a_linux', the tool chain 25.05, Goa with
+  'incremental_build', and the projects mesa26, lvgl and of 'ladybird' (icu,
+  freetype213, curl8, openssl3, libpsl) exported. 'tool/run_linux' adds the
+  repository 'ladybird-genode' (LB_DIR) for libslirp of arm_64
+  (linux_slirp_nic).
+* On the host: cmake, ninja, python3, git, and for the data the host compiler
+  and Qt 6 (for the tool 'skin_generator' only).
+
+
+Preparing the sources and the data
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+! git clone https://codeberg.org/comaps/comaps tmp/upstream
+! cd tmp/upstream
+! git checkout -b genode fc2619192f5312f008c2ccfc00750a400c117ac4
+! git am ../../patches/comaps-genode.patch
+! ./configure.sh
+
+'configure.sh' initialises the submodules, builds boost's headers, downloads
+World.mwm and WorldCoasts.mwm and generates the strings, the symbols and the
+drawing rules. Without Qt 6 Positioning it stops at the symbols: give CMake a
+stub config of 'Qt6Positioning' (an empty 'Qt6PositioningConfig.cmake'), then
+run 'tools/unix/generate_symbols.sh' and 'tools/unix/generate_drules.sh'.
+
+
+Building and running
+~~~~~~~~~~~~~~~~~~~~
+
+! tool/sync_src             # copy tmp/upstream into comaps/src
+! tool/make_data            # the raw archive comaps/raw/comaps_data.tar
+! tool/cm_build --jobs 20   # goa build of 'comaps', errors in short
+! tool/run_linux comaps_linux
+
+The pkg, from the directory of the repository:
+
+! goa export --depot-overwrite -C comaps/comaps
+
+'comaps_linux.run' packs the data of 'tmp/upstream/data' (but sources and
+tests) into 'comaps_data.tar' and starts CoMaps in a window of 720x1000 of
+fb_sdl, with the network of the host through slirp. Click into the map
+first: nitpicker sends the wheel to the focused view only.
+
+Genode's core passes XDG_RUNTIME_DIR but not WAYLAND_DISPLAY to fb_sdl, so
+for a Wayland display other than 'wayland-0', 'tool/run_linux' gives the
+scenario a runtime directory '/tmp/comaps-run-<uid>' with a link 'wayland-0'
+to it, and sets SDL_VIDEODRIVER=wayland.
+
+The app is a shared library with a small executable, because an executable
+cannot refer to the typeinfo of stdcxx (weak data without size). Config of
+the component 'comaps': 'width', 'height', 'visual_scale', 'verbose_input',
+and for base-linux only 'linux_crash_handler' (backtraces of crashes and, by
+SIGUSR2, of each thread).
+
+Helpers:
+
+:tool/ui_session:  drives a scenario headlessly with uitest
+                   (~/projects/uitest-mcp): start, log, shot, tap, drag,
+                   wheel, key, sh, tail.
+:tool/thread_dump: backtraces of all threads of a component on Linux.
+:tool/symbolize:   symbolizes a crash report with the addresses of
+                   'ld_verbose'.
+:tool/profile_report: 'dump' prints the counts of the sampling profiler
+                   (COMAPS_PROFILE=1), 'report <log>' names their functions.
+:tool/proc_stats:  CPU and resident memory of a component, once a second.
+
+For example:
+
+! tool/ui_session "start script -qfec '$PWD/tool/run_linux comaps_linux' /dev/null" \
+!                 "log 'Colors count' 400" "sleep 30" "tap 600 900" \
+!                 "wheel -3 300 400" "sleep 30" "shot $PWD/var/map.png 0.5"
+
+
+Profile
+~~~~~~~
+
+'COMAPS_PROFILE=1 tool/run_linux comaps_linux' with 'tool/profile_report
+sample' and 'tool/proc_stats' on the host (base-linux arm64, 720x1000,
+softpipe; a script of it in var/prof/run.sh):
+
+:startup:  12 s of one core, then 650 MiB resident (160 MiB of it the data
+           tar and ICU data as ROM).
+:idle:     2-4 % CPU, a redraw of 3 frames every 10 s.
+:zoom:     one core busy, 7-10 frames/s (100-150 ms a frame, up to 1 s when
+           tiles arrive). 70 % of the samples are softpipe on the render
+           thread (shaders interpreted by tgsi, texture filters, z24s8
+           conversion). The three readers of map features spend about half
+           of their time on the mutex of the libc's malloc (operator new,
+           Libc::Malloc::free).
+:panel:    25-40 % CPU, mostly LVGL's draw threads and their locks.
+:download: TLS and the curl thread are small; 740 MiB resident afterwards.
+
+The GPU will remove the softpipe share; the malloc contention stays.
+
+:transit:  the first route by public transport needs the graph of walking,
+           its load takes 1-30 s, more while the map is drawn (the readers
+           of map features and the router share libc's malloc). Before a
+           fix of Genode's Slab (genode-pub, base/src/lib/base/slab.cc: a
+           block whose entry is freed moves next to the current block),
+           malloc walked all full slab blocks: the route never finished.
+
+Next steps
+~~~~~~~~~~
+
+* The sources as an import of upstream (archive, submodules, boost's
+  headers) instead of the synced clone.
+* More of the interface: spoken directions, OSM editing.
+* Smaller sources: 'comaps/src' has 437 MB (3party, data).

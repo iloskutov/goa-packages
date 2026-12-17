@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+#
+# CPU and memory of a component on Genode/Linux, once a second, until it ends
+#
+#   tool/proc_stats [<label>] > stats.tsv
+#
+# Columns: seconds, CPU (100 = one core), resident memory (MiB, with the
+# shared dataspaces it maps), threads.
+#
+import os, sys, time
+
+label = sys.argv[1] if len(sys.argv) > 1 else "comaps"
+tick = os.sysconf("SC_CLK_TCK")
+
+
+def find():
+    for pid in os.listdir("/proc"):
+        if pid.isdigit():
+            try:
+                cmdline = open(f"/proc/{pid}/cmdline").read().replace("\0", " ").strip()
+            except OSError:
+                continue
+            if cmdline == f"[Genode] init -> {label}":
+                return pid
+    return None
+
+
+# a component started after this tool, not one of an earlier run that ends
+old = find()
+pid = None
+while pid is None or pid == old:
+    pid = find()
+    if old and not os.path.exists(f"/proc/{old}"):
+        old = None
+    time.sleep(0.5)
+
+print(f"# start {time.time():.1f}", flush=True)
+print("t\tcpu\trss_mib\tthreads", flush=True)
+start, last_cpu, last_t = time.time(), None, None
+while True:
+    try:
+        stat = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
+        status = open(f"/proc/{pid}/status").read()
+    except OSError:
+        break
+    cpu = (int(stat[11]) + int(stat[12])) / tick   # utime, stime
+    rss = int(next(l.split()[1] for l in status.splitlines() if l.startswith("VmRSS:"))) / 1024
+    threads = int(next(l.split()[1] for l in status.splitlines() if l.startswith("Threads:")))
+    now = time.time()
+    if last_cpu is not None:
+        print(f"{now - start:.0f}\t{(cpu - last_cpu) * 100 / (now - last_t):.0f}\t{rss:.0f}\t{threads}", flush=True)
+    last_cpu, last_t = cpu, now
+    time.sleep(1)

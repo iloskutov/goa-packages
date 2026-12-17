@@ -29,3 +29,8 @@ ladybird/ladybird/raw/
 
 # imported certificates
 ca_certificates/raw/
+
+# CoMaps: the clone of upstream, its sources synced into the project, the data
+comaps/tmp/
+comaps/comaps/src/
+comaps/comaps/raw/

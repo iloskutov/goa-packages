@@ -1,0 +1,34 @@
+#!/bin/bash
+#
+# Run a scenario of 'comap-genode/run' on Genode/Linux in the build
+# directory 'genode-pub/build/arm_v8a_linux', without changing its build.conf
+#
+#   tool/run_linux <scenario> [make arguments...]
+#
+
+set -e
+
+CM_DIR=$(realpath "$(dirname "$0")/..")
+BUILD_DIR=${BUILD_DIR:-$CM_DIR/../../genode-pub/build/arm_v8a_linux}
+
+# ladybird-genode: libslirp of arm_64 (the host network of linux_slirp_nic)
+LB_DIR=${LB_DIR:-$(realpath "$CM_DIR/../../apps_ports/ladybird-genode")}
+SCENARIO=$1; shift
+
+REPOS=$(make -C "$BUILD_DIR" -pq KERNEL=linux BOARD=linux no_such_target_ 2>/dev/null |
+        sed -n 's/^REPOSITORIES := //p' | head -1)
+
+# Genode's core gives fb_sdl XDG_RUNTIME_DIR but not WAYLAND_DISPLAY, so SDL
+# looks for 'wayland-0': a private runtime directory links it to the socket
+if [ -n "$WAYLAND_DISPLAY" ] && [ "$WAYLAND_DISPLAY" != wayland-0 ]; then
+	SOCKET=$WAYLAND_DISPLAY
+	[ "${SOCKET#/}" = "$SOCKET" ] && SOCKET=$XDG_RUNTIME_DIR/$SOCKET
+	RUNTIME_DIR=/tmp/comaps-run-$(id -u)
+	mkdir -p -m 700 "$RUNTIME_DIR"
+	ln -sfn "$SOCKET" "$RUNTIME_DIR/wayland-0"
+	export XDG_RUNTIME_DIR=$RUNTIME_DIR
+	export SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-wayland}
+fi
+
+exec make -C "$BUILD_DIR" KERNEL=linux BOARD=linux \
+     REPOSITORIES="$CM_DIR $LB_DIR $REPOS" "run/$SCENARIO" "$@"

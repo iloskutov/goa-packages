@@ -1,0 +1,35 @@
+#!/bin/bash
+#
+# Copy the sources of CoMaps (tmp/upstream, branch 'genode') that the build
+# needs into the project 'comaps' (comaps/src/upstream), and link the build
+# files of the project (comaps/files) into its src/
+#
+set -e
+CM_DIR=$(realpath "$(dirname "$0")/..")
+UPSTREAM=${UPSTREAM:-$CM_DIR/tmp/upstream}
+SRC=$CM_DIR/comaps/src
+
+mkdir -p "$SRC/upstream"
+ln -sfn ../files/Makefile "$SRC/Makefile"
+ln -sfn ../files/genode   "$SRC/genode"
+
+rsync -a --delete \
+	--exclude=.git --exclude=.venv --exclude='build_*' \
+	--exclude=/android --exclude=/iphone --exclude=/xcode --exclude=/qt \
+	--exclude=/generator --exclude=/dev_sandbox --exclude=/packaging \
+	--exclude=/docs --exclude=/data --exclude=/tools/osmctools \
+	--exclude=/3party/boost \
+	--exclude=/3party/icu/icu --exclude=/3party/harfbuzz/harfbuzz/test \
+	--exclude=/3party/freetype/freetype --exclude=/3party/glfw \
+	--exclude=/3party/imgui --exclude=/3party/googletest \
+	--exclude=/3party/jndcrash --exclude=/3party/CMake-MetalShaderSupport \
+	--exclude='*_tests/' --exclude=/libs/shaders/gl_shaders.cpp --exclude=/libs/shaders/gl_shaders.hpp \
+	"$UPSTREAM/" "$SRC/upstream/"
+
+# the headers of boost, its generated 'boost' directory with links resolved
+mkdir -p "$SRC/upstream/3party/boost"
+rsync -aL --delete "$UPSTREAM/3party/boost/boost/" "$SRC/upstream/3party/boost/boost/"
+
+# the data CMake files refer to
+mkdir -p "$SRC/upstream/data"
+

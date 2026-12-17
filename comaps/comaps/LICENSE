@@ -1,0 +1,4 @@
+Apache-2.0: CoMaps (https://codeberg.org/comaps/comaps, LICENSE in the
+synced sources) and its changes for Genode (patches/); its third-party code
+under their licenses (3party/ of the sources).
+MIT: the build files of this project (files/), see their headers.

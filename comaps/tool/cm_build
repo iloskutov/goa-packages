@@ -1,0 +1,15 @@
+#!/bin/bash
+#
+# Build the project 'comaps' and print a digest: the errors (unique) and the
+# progress of ninja; the whole log goes to comaps/var/build.log
+#
+CM_DIR=$(realpath "$(dirname "$0")/..")
+LOG=$CM_DIR/comaps/var/build.log
+mkdir -p "$CM_DIR/comaps/var"
+cd "$CM_DIR/.." && "${GOA:-$HOME/projects/genode/goa/bin/goa}" build -C comaps/comaps "$@" > "$LOG" 2>&1
+status=$?
+grep -E "error:|Error|undefined reference|CMake Error" "$LOG" \
+	| sed -E 's/^\[comaps:make\] //' | awk '!seen[$0]++' | head -${CM_ERRORS:-40}
+grep -oE "\[[0-9]+/[0-9]+\]" "$LOG" | tail -1
+echo "exit status: $status (log: $LOG)"
+exit $status

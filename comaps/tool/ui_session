@@ -1,0 +1,70 @@
+#!/bin/bash
+#
+# Drive a scenario headlessly with uitest (~/projects/uitest-mcp): the steps,
+# one per argument, are run in one session of uitest's harness.
+#
+#   tool/ui_session 'start tool/run_linux ladybird_linux' 'log ladybird:.loaded 120' \
+#                   'shot /path/a.png 0.5' 'tap 400 300' 'type hello' 'key Return' \
+#                   'wheel -3 400 300' 'sleep 2' 'tail 30' 'raw key Control_L press'
+#
+UITEST=${UITEST:-$HOME/projects/uitest-mcp}
+exec "$UITEST/mcp/.venv/bin/python" -c '
+import sys, time, shlex
+sys.path.insert(0, sys.argv[1] + "/mcp")
+from uitest import server, frames, session as uitest_session
+uitest_session.CLIENT_TIMEOUT_S = 180
+uitest_session.LOG_LINES = 100000
+server.reset()
+s = server
+try:
+    for step in sys.argv[2:]:
+        words = shlex.split(step)
+        cmd, args = words[0], words[1:]
+        if cmd == "start":
+            print(s.client_start(args, input="pointer"), flush=True)
+        elif cmd == "log":
+            try:
+                print(s.wait_for_log(args[0], float(args[1]) if len(args) > 1 else 30), flush=True)
+            except Exception as e:
+                print("log not seen:", e, flush=True)
+        elif cmd == "shot":
+            sess = s._running()
+            sess.wait_settled(300, 3000)
+            img = frames.crop_scale(sess.control.frame().image(), 0, 0, None, None,
+                                    float(args[1]) if len(args) > 1 else 1.0, None)
+            open(args[0], "wb").write(frames.png(img))
+            print("screenshot", args[0], flush=True)
+        elif cmd == "tap":
+            print(s.tap(int(args[0]), int(args[1]), "pointer"), flush=True)
+        elif cmd == "type":
+            print(s.type_(" ".join(args)), flush=True)
+        elif cmd == "key":
+            print(s.key(args[0]), flush=True)
+        elif cmd == "drag":
+            print(s.drag(int(args[0]), int(args[1]), int(args[2]), int(args[3]),
+                         int(args[4]) if len(args) > 4 else 300, "pointer"), flush=True)
+        elif cmd == "wheel":
+            print(s.wheel(int(args[0]), int(args[1]), int(args[2])), flush=True)
+        elif cmd == "sleep":
+            time.sleep(float(args[0]))
+        elif cmd == "tail":
+            for line in s.log_tail(int(args[0]) if args else 40, args[1] if len(args) > 1 else None):
+                print(line)
+        elif cmd == "raw":
+            # a request of the control protocol, e.g. "pointer button right press", "key Control_L press"
+            print(s._running().control.request(" ".join(args)), flush=True)
+        elif cmd == "sh":
+            # a host command, e.g. "sh tool/thread_dump"
+            import subprocess
+            subprocess.run(args)
+        elif cmd == "pixel":
+            print(s.pixel(int(args[0]), int(args[1])), flush=True)
+        else:
+            print("unknown step", step)
+except Exception as e:
+    print("error:", type(e).__name__, e, flush=True)
+    for line in s.log_tail(60):
+        print(line)
+finally:
+    print(s.client_stop())
+' "$UITEST" "$@"

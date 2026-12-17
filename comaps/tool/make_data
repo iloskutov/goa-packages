@@ -1,0 +1,40 @@
+#!/bin/bash
+#
+# The data of CoMaps as the raw archive of the project 'comaps':
+# comaps/raw/comaps_data.tar, the files of upstream's 'data' that the
+# application reads (but sources, tests and the tools' input), after
+# 'configure.sh' generated the strings, symbols and drawing rules, and the
+# splash of the start as on Android (genode/app/main.cc): the logo of
+# CoMaps and the text below it, rendered by rsvg-convert and ImageMagick
+# for the density of the Pixel 7 (visual_scale 2.5)
+#
+set -e
+CM_DIR=$(realpath "$(dirname "$0")/..")
+DATA=${UPSTREAM:-$CM_DIR/tmp/upstream}/data
+RAW=$CM_DIR/comaps/raw
+
+excludes=(borders test_data styles translations world_mwm symbols-svg
+          vulkan_shaders search-icons conf 'drules_proto*.txt' 'minsk-pass*'
+          'icudt*.dat' '*.osm.bz2' 'taginfo*.json' config.xsd '*.md')
+
+SPLASH=$(mktemp -d)
+trap 'rm -rf "$SPLASH"' EXIT
+
+# the logo 200dp wide, the title 24sp, the subtitle 20sp
+FONT=$DATA/fonts/07_roboto_medium.ttf
+rsvg-convert -w 540 -h 540 "$DATA/../qt/res/logo-scalable.svg" \
+	-o "$SPLASH/genode_splash_logo.png"
+magick -background none -fill white -font "$FONT" -pointsize 60 \
+	label:CoMaps PNG32:"$SPLASH/title.png"
+magick -background none -fill white -font "$FONT" -pointsize 50 \
+	"label:Map data from OpenStreetMap" PNG32:"$SPLASH/subtitle.png"
+magick -background none "$SPLASH/title.png" -size 1x24 xc:none \
+	"$SPLASH/subtitle.png" -gravity center -append +repage \
+	PNG32:"$SPLASH/genode_splash_text.png"
+
+mkdir -p "$RAW"
+tar chf "$RAW/comaps_data.tar" --sort=name --mtime=@0 \
+	--owner=0 --group=0 --numeric-owner \
+	-C "$DATA" "${excludes[@]/#/--exclude=./}" . \
+	-C "$SPLASH" ./genode_splash_logo.png ./genode_splash_text.png
+ls -l "$RAW/comaps_data.tar"

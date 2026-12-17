@@ -1,0 +1,15 @@
+CoMaps: the offline map
+
+CoMaps (https://codeberg.org/comaps/comaps, a fork of Organic Maps) draws
+the map with OpenGL ES of the system's GPU and downloads the maps of
+countries and regions from CoMaps' servers. The maps and the settings stay
+in the file system 'maps'.
+
+:gui:          two sessions: the map and its translucent interface
+:gpu:          Mesa's driver of the parent (ROM 'mesa26_gpu.lib.so')
+:nic:          the downloads (DHCP)
+:file_system maps: the downloaded maps and the settings in its directory
+               'comaps', writeable
+:location, location_request: the position by the location service of
+               MüesliOS (pkg location), requested while the position button
+               is not off or a track is recorded

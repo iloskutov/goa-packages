@@ -1,0 +1,66 @@
+runtime | ram: 1600M | caps: 6000 | binary: comaps
++ requires
+  + gui
+  + gpu
+  + timer
+  + rtc
+  + nic
+  + rm
+  + file_system | label: maps | writeable: yes
+  + rom         | label: location
+  + report      | name: location_request
++ content
+  + rom ld.lib.so
+  + rom comaps
+  + rom comaps_app.lib.so
+  + rom libc.lib.so
+  + rom libm.lib.so
+  + rom stdcxx.lib.so
+  + rom zlib.lib.so
+  + rom libpng.lib.so
+  + rom vfs.lib.so
+  + rom vfs_pipe.lib.so
+  + rom vfs_lxip.lib.so
+  + rom lxip.lib.so
+  + rom vfs_jitterentropy.lib.so
+  + rom vfs_gpu.lib.so
+  + rom libdrm26.lib.so
+  + rom mesa26.lib.so
+  + rom egl26.lib.so
+  + rom lvgl.lib.so
+  + rom icuuc.lib.so
+  + rom icui18n.lib.so
+  + rom freetype213.lib.so
+  + rom libcrypto3.lib.so
+  + rom libssl3.lib.so
+  + rom libcurl8.lib.so
+  + rom libpsl.lib.so
+  + rom icudt78l.dat
+  + rom comaps_data.tar
+  + rom ca-certificates.crt
++ config | visual_scale: 2.5
+  + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc | rng: /dev/random | pipe: /dev/pipe | socket: /socket
+  + env | key: MWM_RESOURCES_DIR | value: /data
+  + env | key: MWM_WRITABLE_DIR  | value: /maps/comaps
+  + env | key: TMPDIR            | value: /tmp
+  + env | key: LANG              | value: en_US.UTF-8
+  + pthread | placement: all-cpus
+  + vfs
+    + dir dev
+      + log
+      + null
+      + zero
+      + rtc
+      + gpu
+      + jitterentropy random
+      + dir pipe | + pipe
+    + dir data
+      + tar comaps_data.tar
+      + rom icudt78l.dat
+    . the maps and settings in the directory 'comaps' of the file system
+    . 'maps' (on MüesliOS the store), created on the first start
+    + dir maps   | + fs | label: maps -> /
+    + dir tmp    | + ram
+    + dir socket | + lxip | dhcp: yes
+    + dir etc | + dir ssl | + dir certs | + rom ca-certificates.crt
+-
