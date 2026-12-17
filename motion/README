@@ -1,0 +1,14 @@
+Motion: the accelerometer of the ROM 'motion'
+
+The acceleration of the phone in m/s^2 (at rest the reaction to gravity:
+lying face up, z is +9.8), its magnitude, and the tilt (pitch, roll). Below,
+the vector in two projections, X-Y (the screen as one looks at it) and Z-Y
+(the phone seen from its right edge), with a circle of 1 g, and a chart of
+x, y, and z of the last 10 s. An LVGL client of one GUI session; the values
+are the ROM 'motion', e.g., the channel of 'sensor_manager' (project
+'android-launcher'):
+
+! motion
+!   + accelerometer | x: 0.12 | y: -0.31 | z: 9.70
+
+ROM: the font 'LiberationSans-Regular.ttf'.

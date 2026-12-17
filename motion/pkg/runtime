@@ -1,0 +1,20 @@
+runtime | ram: 64M | caps: 300 | binary: motion_app
++ requires
+  + gui
+  + timer
+  + rom | label: motion
++ content
+  + rom ld.lib.so
+  + rom motion_app
+  + rom libc.lib.so
+  + rom libm.lib.so
+  + rom vfs.lib.so
+  + rom lvgl.lib.so
+  + rom LiberationSans-Regular.ttf
++ config
+  + libc    | stdout: /dev/log | stderr: /dev/log
+  + pthread | placement: all-cpus
+  + vfs
+    + dir dev
+      + log
+-
