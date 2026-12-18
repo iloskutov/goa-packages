@@ -634,12 +634,10 @@ struct Panthor_drm::Device
 			return LX_ENOMEM;
 		}
 
-		Gpu::Sequence_number seqno { };
-
 		stats.executes++;
 
 		try {
-			seqno = _gpu->execute(_exchange_id, 0);
+			(void)_gpu->execute(_exchange_id, 0);
 		} catch (Gpu::Session::Invalid_state) {
 			error("libdrm26: 'execute' refused the message");
 			return LX_EPROTO;
@@ -647,8 +645,11 @@ struct Panthor_drm::Device
 
 		_await();
 
-		(void)_gpu->complete(seqno);
-
+		/*
+		 * No 'complete': it only tells whether the message is still in
+		 * flight, which the state DONE in the buffer says as well (the
+		 * driver writes it last). It would cost a round trip per ioctl.
+		 */
 		int32_t const result = _header().result;
 		return result < 0 ? -result : 0;
 	}
@@ -668,6 +669,9 @@ struct Panthor_drm::Device
 		for (unsigned i = 0; _header().state != Header::DONE; i++)
 			if (i >= SPINS)
 				usleep(POLL_US);
+
+		/* the response, written before the state, after it */
+		__atomic_thread_fence(__ATOMIC_ACQUIRE);
 	}
 
 	int _result(int32_t linux_errno)
