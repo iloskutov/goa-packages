@@ -58,12 +58,15 @@ directory, after exporting the projects (see "Adding a package to the depot"):
 
 It signs the pkgs of the projects it lists ('goa_pkgs'), with the Genode archives
 they need, with a throwaway key of its own and serves them on port 8580. The
-phone adds the depot with that key:
+Genode archives (libc, init, vfs and the like) are not those of Genode Labs'
+depot: the tool builds them from the Genode tree, with its changes, under the
+same depot user. A pkg names them with the user '_' ('_/src/libc'), Goa takes
+their versions from the Genode tree ('versions_from_genode_dir' in 'goarc').
+The phone adds the depot with that key:
 
 ! adb push build/arm_v8a/var/mueslios_depot/mueslitest.pubkey /data/
 ! K=/data/mueslitest.pubkey
 ! adb shell lf depot add iloskutov_pixel7 http://<pc>:8580 --pubkey $K
-! adb shell lf depot add genodelabs http://<pc>:8580 --pubkey $K
 
 The depot published before, no longer updated:
 

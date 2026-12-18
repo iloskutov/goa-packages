@@ -1,9 +1,9 @@
-genodelabs/src/init
-genodelabs/src/report_rom
-genodelabs/src/wm
-genodelabs/src/window_layouter
-genodelabs/src/libc
-genodelabs/src/vfs
+_/src/init
+_/src/report_rom
+_/src/wm
+_/src/window_layouter
+_/src/libc
+_/src/vfs
 iloskutov_pixel7/src/borderless_decorator
 iloskutov_pixel7/src/lvgl
 iloskutov_pixel7/raw/liberation_fonts

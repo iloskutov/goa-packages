@@ -8,10 +8,9 @@
 # 2. Export the projects with Goa, replacing the archives of their versions.
 # 3. Write the index of the pkgs for the Sculpt version of the tree
 #    (<user>/index/<version>, what 'lf depot sync' and 'lf depot list' read).
-# 4. Check that the Genode archives the pkgs list are those Genode Labs
-#    released: downloaded with their signatures into the public directory
-#    (repos/muesli/tool/mueslios_depot fetch). They are not ours to sign, the
-#    phone downloads them from depot.genode.org.
+# 4. Check that the pkgs list no archive of another depot user that is not
+#    published: the Genode archives are ours, built from the Genode tree
+#    (repos/muesli/tool/mueslios_depot build), and published with the pkgs.
 # 5. Drop our published archives whose content differs from the depot, because
 #    'tool/depot/publish' skips an archive that has a signature.
 # 6. Compress and sign what is missing into the public directory of the tree:
@@ -127,7 +126,7 @@ cat "$GENODE_DIR/depot/$index"
 
 
 #
-# The Genode archives the pkgs list must be the released ones
+# Archives of other depot users must be published already
 #
 
 dependencies=$("$GENODE_DIR/tool/depot/dependencies" $archives)
@@ -140,8 +139,7 @@ for archive in $(echo "$dependencies" | sort -u); do
 	esac
 done
 [ -z "$missing" ] ||
-	die "not downloaded as released (run repos/muesli/tool/mueslios_depot fetch" \
-	    "in the Genode tree, or add them to its list):$missing"
+	die "archives of other depot users, not published:$missing"
 
 
 #

@@ -3,5 +3,5 @@ _/api/os
 _/api/so
 _/api/libc
 _/api/timer_session
-genodelabs/api/curl-minimal
-genodelabs/api/openssl-minimal
+_/api/curl-minimal
+_/api/openssl-minimal

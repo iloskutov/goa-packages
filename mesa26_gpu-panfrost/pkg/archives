@@ -1,4 +1,4 @@
-genodelabs/src/init
-genodelabs/src/vfs
-genodelabs/src/cached_fs_rom
+_/src/init
+_/src/vfs
+_/src/cached_fs_rom
 iloskutov_pixel7/src/mesa26
