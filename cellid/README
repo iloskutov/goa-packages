@@ -1,0 +1,35 @@
+The cell database of MüesliOS from the user's download of OpenCellID
+
+OpenCellID (https://opencellid.org) publishes the positions of the cells of
+mobile networks under CC BY-SA 4.0, downloads only with the user's own
+key. MüesliOS never ships them: the user downloads the files of their
+countries, 'lf cellid import' puts them into the import directory of the
+store, and 'cellid_import' adds them to the phone's one database:
+
+:cellid_import: watches /location/import of the store and imports each
+                file into /location/cells.db (SQLite), then removes it;
+                reports the channel 'cell_db'.
+
+The database, read by 'cell_location' of the pkg 'location':
+
+! cells   | rat | mcc | mnc | area | cell | unit | latitude | longitude
+!         | range_m | samples | updated        (key: mcc mnc area cell rat)
+! meta    | key | value                        (the credit of the data)
+! imports | file | time | rows | added | changed
+
+'rat' as rild_modem's 'cell_info' names it (gsm, wcdma, lte, nr; CDMA is
+left out), the rest as OpenCellID has it. A cell takes a row only if it is
+not older ('updated'). An import works on a copy, which then replaces the
+database, so a reader never sees a half-written one.
+
+The credit, OpenCellID's "API response metadata", is in 'meta'; every
+report that used the data carries it ('cell_db', 'cell_position',
+'location'):
+
+! + attribution | text: Cell tower data from OpenCellID, licensed under CC BY-SA 4.0.
+!               | source: https://opencellid.org
+!               | license: https://creativecommons.org/licenses/by-sa/4.0/
+
+The parser of OpenCellID's lines has a host test:
+
+! c++ -I src/include test/test_cellid.cc -o test_cellid && ./test_cellid

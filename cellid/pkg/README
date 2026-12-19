@@ -1,0 +1,19 @@
+The cell database of MüesliOS from the user's download of OpenCellID
+
+OpenCellID's files need the user's own key: download a country's file
+(e.g. 228.csv.gz for Switzerland, at https://opencellid.org/downloads.php),
+push it to the phone and import it:
+
+! adb push 228.csv.gz /data/
+! lf cellid import /data/228.csv.gz
+
+'cellid_import' imports the files of /location/import of the store into
+the database /location/cells.db (SQLite), which 'cell_location' of the
+pkg 'location' reads. A file again, a newer country file or a daily diff
+updates the database.
+
+Requirements:
+
+:fs cells: the store, for /location
+:report cell_db: the channel of the database's state and the last import
+  ('lf cellid')
