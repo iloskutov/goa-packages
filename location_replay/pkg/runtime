@@ -1,0 +1,19 @@
+runtime | ram: 4M | caps: 120 | binary: location_replay
++ requires
+  + report | name: location
+  + rtc
+  + timer
++ content
+  + rom location_replay
+  + rom track
+  + rom ld.lib.so
+  + rom libc.lib.so
+  + rom libm.lib.so
+  + rom vfs.lib.so
++ config | track: track | period_ms: 1000 | accuracy_m: 5 | source: gnss
+  + vfs
+    + dir dev
+      + log
+      + rtc
+  + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc
+-

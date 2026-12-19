@@ -1,0 +1,9 @@
+track
++ point | t: 0.0 | latitude: 47.3780000 | longitude: 8.5402000 | altitude_m: 408
++ point | t: 292.0 | latitude: 47.3744000 | longitude: 8.5391000 | altitude_m: 408
++ point | t: 657.4 | latitude: 47.3698000 | longitude: 8.5390000 | altitude_m: 408
++ point | t: 922.0 | latitude: 47.3667000 | longitude: 8.5408000 | altitude_m: 408
++ point | t: 1303.8 | latitude: 47.3712000 | longitude: 8.5433000 | altitude_m: 408
++ point | t: 1685.4 | latitude: 47.3760000 | longitude: 8.5436000 | altitude_m: 408
++ point | t: 1927.6 | latitude: 47.3780000 | longitude: 8.5402000 | altitude_m: 408
+-

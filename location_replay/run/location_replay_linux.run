@@ -1,0 +1,75 @@
+#
+# location_replay on Genode/Linux:
+#
+#   make -C genode-pub/build/arm_v8a_linux KERNEL=linux BOARD=linux \
+#        REPOSITORIES="<goa-packages>/location_replay <the build's repositories>" \
+#        run/location_replay_linux
+#
+# The binary comes from the build directory of the project ('goa build'),
+# the track is the made-up walk of raw/track, played 100 times as fast.
+# Expected: reports of the channel 'location' that move from Zürich HB
+# southwards along Bahnhofstrasse at 1.4 m/s, bearing about 190 degrees.
+#
+
+assert {[have_spec linux]}
+
+set project_dir [genode_dir]/../goa-packages/location_replay
+
+build { core init timer lib/ld lib/libc lib/libm lib/vfs server/report_rom driver/rtc }
+
+create_boot_directory
+
+exec cp $project_dir/var/build/arm_v8a/location_replay $project_dir/raw/track [run_dir]/genode/
+
+install_config {
+config
++ parent-provides
+  + service ROM
+  + service PD
+  + service RM
+  + service CPU
+  + service LOG
+
++ default | caps: 100 | ram: 4M
+
++ default-route
+  + any-service
+    + parent
+    + any-child
+
++ start timer
+  + provides | + service Timer
+
++ start linux_rtc | ld: no
+  + provides | + service Rtc
+
++ start report_rom
+  + provides
+    + service Report
+    + service ROM
+  + config | verbose: yes
+
++ start location_replay | caps: 120
+  + config | track: track | period_ms: 1000 | speedup: 100
+    + vfs
+      + dir dev
+        + log
+        + rtc
+    + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc
+-
+}
+
+build_boot_image [build_artifacts]
+
+run_genode_until {latitude: 47\.37[0-3]\d+ .*\n.*latitude: 47\.37[0-3]\d+ } 30
+
+foreach pattern {
+	{\[init -> location_replay\] track of 7 points, 1927 s}
+	{location \| utc: [-0-9: ]+ \| latitude: 47\.37[0-9]+ \| longitude: 8\.53[0-9]+ \| accuracy_m: 5 \| source: gnss \| altitude_m: 408\.0 \| speed_mps: 1\.40 \| bearing_deg: 19[0-9]\.[0-9]}
+} {
+	if {![regexp $pattern $output]} {
+		puts "missing: $pattern"
+		exit 1 }
+}
+
+puts "Test succeeded"

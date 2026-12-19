@@ -1,0 +1,10 @@
+A recorded track as the channel 'location', for tests without a phone
+
+'location_replay' reports the position along its track every second as
+the location service does, and starts over at the track's end. Its track
+is a made-up walk around Zürich HB (raw/track); see the project's README
+for a track of one's own.
+
+It takes the place of the pkg 'location': install one of them.
+
+:report location: the channel of the position

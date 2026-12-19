@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+#
+# A track of location_replay from a recorded track: a KML file of CoMaps
+# (gx:Track with <when> and <gx:coord>) or a GPX file (trkpt with <time>).
+#
+#   python3 -I track_of <file.kml|file.gpx> > track
+#
+# The track gives each point its time in seconds from the first:
+#
+#   track
+#   + point | t: 0.0 | latitude: 47.3769000 | longitude: 8.5417000 | altitude_m: 408
+#   ...
+#   -
+#
+# SPDX-License-Identifier: MIT
+#
+
+import sys
+import xml.etree.ElementTree as ET
+from datetime import datetime
+
+KML = '{http://www.opengis.net/kml/2.2}'
+GX  = '{http://www.google.com/kml/ext/2.2}'
+
+
+def seconds(when):
+    return datetime.fromisoformat(when.strip().replace('Z', '+00:00')).timestamp()
+
+
+def points_of_kml(root):
+    for track in root.iter(GX + 'Track'):
+        whens  = [e.text for e in track.iter(KML + 'when')]
+        coords = [e.text for e in track.iter(GX + 'coord')]
+        for when, coord in zip(whens, coords):
+            lon, lat, *alt = coord.split()
+            yield seconds(when), float(lat), float(lon), float(alt[0]) if alt else None
+
+
+def points_of_gpx(root):
+    for pt in root.iter():
+        if not pt.tag.endswith('trkpt'):
+            continue
+        time = ele = None
+        for c in pt:
+            if c.tag.endswith('time'): time = c.text
+            if c.tag.endswith('ele'):  ele  = float(c.text)
+        if time:
+            yield seconds(time), float(pt.get('lat')), float(pt.get('lon')), ele
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit('usage: track_of <file.kml|file.gpx>')
+    root   = ET.parse(sys.argv[1]).getroot()
+    points = list(points_of_gpx(root)) if root.tag.endswith('gpx') else list(points_of_kml(root))
+    points.sort()
+    if not points:
+        sys.exit('no timed points')
+
+    t0 = points[0][0]
+    print('track')
+    for t, lat, lon, alt in points:
+        line = f'+ point | t: {t - t0:.1f} | latitude: {lat:.7f} | longitude: {lon:.7f}'
+        if alt is not None:
+            line += f' | altitude_m: {alt:.0f}'
+        print(line)
+    print('-')
+
+
+main()

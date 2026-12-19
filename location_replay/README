@@ -1,0 +1,25 @@
+A recorded track as the position of the phone, for tests without one
+
+'location_replay' reports the channel 'location' as the location service
+does (see the project 'location'), along a track: every 'period_ms', the
+position between the track's points, with the speed and bearing of the
+segment. At its end the track starts over.
+
+! + config | track: track | period_ms: 1000 | speedup: 1 | accuracy_m: 5 | source: gnss
+
+The track is a ROM (raw/track is a made-up walk around Zürich HB):
+
+! track
+! + point | t: 0.0 | latitude: 47.3780000 | longitude: 8.5402000 | altitude_m: 408
+
+'tool/track_of' makes one from a track of CoMaps (KML: Bookmarks and tracks
+→ Export) or a GPX file:
+
+! python3 -I tool/track_of my_places.kml > track
+
+A recorded track tells where its owner went: keep it out of repositories
+and pkgs, and give it to a test as a file of its own.
+
+The pkg 'location_replay' takes the place of the pkg 'location' (both
+report the channel 'location'), install one of them. 'run/location_replay_linux.run'
+plays the walk on Genode/Linux.
