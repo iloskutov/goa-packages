@@ -18,3 +18,6 @@ Requirements:
 :fs modem_img: the firmware partition modem_a
 :report modem_state, rom modem_config: channels of the system's report
   server, read and written by 'telephony_modem'
+:report cell_info, rom cell_info_request: channels of the system's report
+  server: the serving and neighbour cells, reported while a client (the
+  location service) asks for them

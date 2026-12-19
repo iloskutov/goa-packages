@@ -16,7 +16,7 @@ Config
 
 The ROM 'modem_config' is written by the front end (its content is that of
 the PinePhone driver's 'config'; the component's own 'config' is that of
-its libc):
+its libc, apart from 'cell_info_rate_ms' of the cell info below):
 
 ! config | power: on | pin: 1234
 ! + network | attach_apn: internet
@@ -125,3 +125,38 @@ appear as '?'. UTF-8 sequences pass unchanged.
 
 Every change of the power, the registration, the data context, and every
 request that timed out is logged.
+
+
+Cell info
+~~~~~~~~~
+
+The serving and neighbour cells, for a location service: while a client asks
+for them, the component reports 'cell_info' (label "cell_info"):
+
+! cell_info | registered: yes
+! + cell | rat: lte | mcc: 228 | mnc: 03 | tac: 1234 | ci: 56789012 | pci: 101
+!        | earfcn: 1300 | rsrp: -95 | rsrq: -10 | serving: yes
+! + cell | rat: lte | pci: 77 | earfcn: 1300 | rsrp: -104
+
+A client asks with the ROM 'cell_info_request', which it reports as
+'cell_info_request | seq: <n>' at once and every 30 s while it needs the
+cells: any new content is a request, the content found at the start is an
+old one. While a request is not older than 60 s, rild sends the cell list
+at most every 'cell_info_rate_ms' (an attribute of the component's own
+'config', default 5000, at least 1000), and the component asks for it after
+two periods without one. Otherwise rild sends no lists (the rate "never",
+also set at every connect to rild), and the component reports an empty
+'cell_info' once, when the request lapses and when rild dies. A scenario
+without the ROM 'cell_info_request' has no cell info.
+
+:registered: "yes" if the list has the cell the modem is registered with.
+:cell: One per cell of the modem's list (at most 16), GSM, WCDMA, LTE, or NR
+  ('rat'), TD-SCDMA and CDMA cells are left out. 'serving: yes' marks the
+  registered cell. An attribute is absent when the modem reports it as
+  unknown or out of its range, a neighbour often has only its physical id
+  and channel. 'mnc' is the modem's, with its leading zero ("03"):
+
+  ! gsm   | mcc | mnc | lac | cid | bsic | arfcn   | rssi (dBm)
+  ! wcdma | mcc | mnc | lac | cid | psc  | uarfcn  | rscp (dBm)
+  ! lte   | mcc | mnc | tac | ci  | pci  | earfcn  | rsrp (dBm) | rsrq (dB)
+  ! nr    | mcc | mnc | tac | nci | pci  | nrarfcn | ss_rsrp (dBm)

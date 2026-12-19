@@ -38,6 +38,7 @@
 #include <radio_aidl/network.h>
 #include <radio_aidl/sim.h>
 #include <radio_aidl/voice.h>
+#include <rild_modem/cell_info.h>
 #include <rild_modem/epoch.h>
 #include <rild_modem/logic.h>
 #include <rild_modem/sanitize.h>
@@ -64,6 +65,7 @@ namespace Rild_modem {
 	 */
 	bool parse_config(Node const &, Config &);
 	void generate_state(Generator &, State const &, char const *epoch);
+	void generate_cell_info(Generator &, Cell_list const &);
 
 	static inline char const *data_state_name(State::Data::State state)
 	{
@@ -491,6 +493,48 @@ void Rild_modem::generate_state(Generator &g, State const &s, char const *epoch)
 }
 
 
+/*
+ * Cell_list -> report 'cell_info' (README), the attributes named per RAT
+ * as in rild_modem/cell_info.h
+ */
+
+void Rild_modem::generate_cell_info(Generator &g, Cell_list const &list)
+{
+	g.attribute("registered", list.registered() ? "yes" : "no");
+
+	for (unsigned i = 0; i < list.count; i++) {
+		Cell const &c = list.cells[i];
+
+		struct Names { char const *rat, *area, *id, *pci, *channel, *power; };
+		Names const n = [&] () -> Names {
+			switch (c.rat) {
+			case Cell::Rat::GSM:   return { "gsm",   "lac", "cid", "bsic", "arfcn",   "rssi" };
+			case Cell::Rat::WCDMA: return { "wcdma", "lac", "cid", "psc",  "uarfcn",  "rscp" };
+			case Cell::Rat::LTE:   break;
+			case Cell::Rat::NR:    return { "nr",    "tac", "nci", "pci",  "nrarfcn", "ss_rsrp" };
+			}
+			return { "lte", "tac", "ci", "pci", "earfcn", "rsrp" };
+		} ();
+
+		auto value = [&] (char const *name, int64_t v) {
+			if (v != Cell::NONE) g.attribute(name, v); };
+
+		g.node("cell", [&] {
+			g.attribute("rat", n.rat);
+			if (c.mcc[0]) g.attribute("mcc", c.mcc);
+			if (c.mnc[0]) g.attribute("mnc", c.mnc);
+			value(n.area,    c.area);
+			value(n.id,      c.id);
+			value(n.pci,     c.pci);
+			value(n.channel, c.channel);
+			value(n.power,   c.power);
+			value("rsrq",    c.quality);
+			if (c.serving) g.attribute("serving", "yes");
+		});
+	}
+}
+
+
 namespace Rild_modem {
 
 	namespace ra = ::Radio_aidl;
@@ -694,6 +738,7 @@ struct Rild_modem::Main : Radio, Android_prop::Change_source,
 		if (was_connected) {
 			log("rild_modem: disconnected from rild (", reason, ")");
 			_logic.disconnected();
+			if (_cell_info_wanted) _report_no_cells();
 		}
 	}
 
@@ -762,6 +807,7 @@ struct Rild_modem::Main : Radio, Android_prop::Change_source,
 		/* before draining: rild sends radioStateChanged right after
 		 * setResponseFunctions */
 		_logic.connected();
+		_apply_cell_info_rate();
 		_drain();
 	}
 
@@ -876,6 +922,7 @@ struct Rild_modem::Main : Radio, Android_prop::Change_source,
 	void _handle_timer()
 	{
 		Libc::with_libc([&] {
+			_cell_info_tick();
 			if (_connected) {
 				_logic.tick();
 				_drain();   /* in addition to the ring signal */
@@ -1132,6 +1179,126 @@ struct Rild_modem::Main : Radio, Android_prop::Change_source,
 		 * harmless).
 		 */
 		_poll_properties();
+	}
+
+	/*
+	 * Channel 'cell_info' on demand: clients report the channel
+	 * 'cell_info_request' (the ROM here) every 30 s while they need the
+	 * cells, any new content is a request, live until CELL_INFO_IDLE_S
+	 * after the last one (as 'gnss_request' of gnss_nmea); the content
+	 * found at the start is an old request. While a request is live, rild
+	 * sends the cell list at most every 'cell_info_rate_ms'
+	 * (setCellInfoListRate), otherwise never (INT_MAX, IRadioNetwork's
+	 * value for no unsolicited cellInfoList): no lists and modem wake-ups
+	 * for nobody. The rate is set at every connect, rild's own default is
+	 * not known. A modem that sends only changes is asked (getCellInfoList)
+	 * after two periods without a list. Without the ROM (optional, as the
+	 * settings) there is no cell info.
+	 */
+	enum { CELL_INFO_IDLE_S = 60 };
+
+	static constexpr int32_t CELL_INFO_RATE_OFF = 0x7fffffff;
+
+	using Cell_infos = ra::Vec<ra::network::CellInfo, Cell_list::MAX>;
+
+	int32_t const _cell_info_rate_ms;
+
+	Rom_conn                          _cell_request_rom   { _env };
+	Constructible<Expanding_reporter> _cell_info_reporter { };
+
+	bool          _cell_info_wanted       = false;
+	bool          _cell_info_error_logged = false;
+	unsigned long _cell_request_ms        = 0;   /* the last request */
+	unsigned long _cell_info_ms           = 0;   /* the last list or getCellInfoList */
+
+	Signal_handler<Main> _cell_request_handler { _env.ep(), *this, &Main::_handle_cell_request };
+
+	void _open_cell_request()
+	{
+		if (_cell_request_rom.open("cell_info_request") != Rom_conn::Result::OK) {
+			log("rild_modem: no 'cell_info_request' ROM: no cell info");
+			return;
+		}
+		_cell_info_reporter.construct(_env, "cell_info", "cell_info");
+
+		/* fetched, so that only a new content signals */
+		_cell_request_rom.client().dataspace();
+		_cell_request_rom.client().sigh(_cell_request_handler);
+	}
+
+	void _handle_cell_request()
+	{
+		Libc::with_libc([&] {
+			_cell_request_rom.client().dataspace();
+			_cell_request_ms = now_ms();
+			if (!_cell_info_wanted) {
+				log("rild_modem: cell info requested");
+				_cell_info_wanted = true;
+				_apply_cell_info_rate();
+			}
+			_update();
+		});
+	}
+
+	void _get_cell_info()
+	{
+		_cell_info_ms = now_ms();
+		_request(_network, "getCellInfoList", [&] (Conn &c) {
+			return ra::network::getCellInfoList(c, _next_serial()); });
+	}
+
+	void _apply_cell_info_rate()
+	{
+		int32_t const rate = _cell_info_wanted ? _cell_info_rate_ms : CELL_INFO_RATE_OFF;
+		_request(_network, "setCellInfoListRate", [&] (Conn &c) {
+			return ra::network::setCellInfoListRate(c, _next_serial(), rate); });
+		if (_cell_info_wanted) _get_cell_info();
+	}
+
+	/* the empty report: no cell info (no request, rild gone) */
+	void _report_no_cells()
+	{
+		if (_cell_info_reporter.constructed())
+			_cell_info_reporter->generate([] (Generator &) { });
+	}
+
+	void _cell_info_tick()
+	{
+		if (!_cell_info_wanted) return;
+
+		unsigned long const now = now_ms();
+		if (now - _cell_request_ms >= CELL_INFO_IDLE_S*1000UL) {
+			log("rild_modem: no cell info request for ", (now - _cell_request_ms)/1000, " s");
+			_cell_info_wanted = false;
+			_apply_cell_info_rate();
+			_report_no_cells();
+			return;
+		}
+		if (_connected && now - _cell_info_ms >= 2UL*unsigned(_cell_info_rate_ms))
+			_get_cell_info();
+	}
+
+	void _cell_info_list(Cell_infos const &list)
+	{
+		_cell_info_ms = now_ms();
+		if (!_cell_info_wanted || !_cell_info_reporter.constructed()) return;
+
+		using Tag = ra::network::CellInfoRatSpecificInfo::Tag;
+
+		Cell_list cells { };
+		for (unsigned i = 0; i < list.count; i++) {
+			ra::network::CellInfo                  const &ci = list[i];
+			ra::network::CellInfoRatSpecificInfo const &r  = ci.ratSpecificInfo;
+			switch (r.tag) {
+			case Tag::gsm:     cells.add(Cell::gsm  (ci.registered, r.gsm.cellIdentityGsm,     r.gsm.signalStrengthGsm));     break;
+			case Tag::wcdma:   cells.add(Cell::wcdma(ci.registered, r.wcdma.cellIdentityWcdma, r.wcdma.signalStrengthWcdma)); break;
+			case Tag::lte:     cells.add(Cell::lte  (ci.registered, r.lte.cellIdentityLte,     r.lte.signalStrengthLte));     break;
+			case Tag::nr:      cells.add(Cell::nr   (ci.registered, r.nr.cellIdentityNr,       r.nr.signalStrengthNr));       break;
+			case Tag::tdscdma: break;   /* not reported */
+			case Tag::cdma:    break;
+			}
+		}
+		_cell_info_reporter->generate([&] (Generator &g) { generate_cell_info(g, cells); });
 	}
 
 	/*
@@ -1477,7 +1644,7 @@ struct Rild_modem::Main : Radio, Android_prop::Change_source,
 
 		using Tag = ra::network::CellIdentity::Tag;
 		ra::network::CellIdentity const &c = r.cellIdentity;
-		auto join = [&] (ra::Str const &mcc, ra::Str const &mnc) {
+		auto join = [&] (auto const &mcc, auto const &mnc) {
 			if (mcc.len == 3 && (mnc.len == 2 || mnc.len == 3))
 				copy_cstring(out, String<8>(mcc.string(), mnc.string()).string(), cap); };
 		switch (c.tag) {
@@ -1549,6 +1716,28 @@ struct Rild_modem::Main : Radio, Android_prop::Change_source,
 	void setAllowedNetworkTypesBitmapResponse(RadioResponseInfo const &info) override
 	{
 		_log_error("setAllowedNetworkTypesBitmap", info);
+	}
+
+	void getCellInfoListResponse(RadioResponseInfo const &info, Cell_infos const &list) override
+	{
+		/* asked every two periods while the radio is off: logged once */
+		if (!ok(info)) {
+			if (!_cell_info_error_logged) _log_error("getCellInfoList", info);
+			_cell_info_error_logged = true;
+			return;
+		}
+		_cell_info_error_logged = false;
+		_cell_info_list(list);
+	}
+
+	void cellInfoList(RadioIndicationType, Cell_infos const &list) override
+	{
+		_cell_info_list(list);
+	}
+
+	void setCellInfoListRateResponse(RadioResponseInfo const &info) override
+	{
+		_log_error("setCellInfoListRate", info);
 	}
 
 	/* IRadioMessaging */
@@ -1759,7 +1948,10 @@ struct Rild_modem::Main : Radio, Android_prop::Change_source,
 		_log_error("setPreferredDataModem", info);
 	}
 
-	Main(Env &env) : _env(env)
+	Main(Env &env, unsigned cell_info_rate_ms)
+	:
+		_env(env),
+		_cell_info_rate_ms(int32_t(max(1000U, min(cell_info_rate_ms, 0x7fffffffU))))
 	{
 		timer_ptr = &_timer;
 
@@ -1771,6 +1963,7 @@ struct Rild_modem::Main : Radio, Android_prop::Change_source,
 		/* the epoch is part of every report, the first one is made below */
 		_open_settings();
 		_init_epoch();
+		_open_cell_request();
 
 		/* the initial config is known to the Logic before the first connect */
 		_handle_config();
@@ -1782,5 +1975,10 @@ struct Rild_modem::Main : Radio, Android_prop::Change_source,
 
 void Libc::Component::construct(Libc::Env &env)
 {
-	Libc::with_libc([&] { static Rild_modem::Main main(env); });
+	/* the component's own config, apart from its libc node (README) */
+	unsigned cell_info_rate_ms = 5000;
+	env.with_config([&] (Genode::Node const &config) {
+		cell_info_rate_ms = config.attribute_value("cell_info_rate_ms", cell_info_rate_ms); });
+
+	Libc::with_libc([&] { static Rild_modem::Main main(env, cell_info_rate_ms); });
 }

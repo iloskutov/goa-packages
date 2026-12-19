@@ -20,6 +20,23 @@
 
 namespace Radio_aidl { namespace network {
 
+	enum class CellConnectionStatus : int32_t
+	{
+		NONE = 0,
+		PRIMARY_SERVING = 1,
+		SECONDARY_SERVING = 2
+	};
+
+	inline char const *enum_name(CellConnectionStatus v)
+	{
+		switch (v) {
+		case CellConnectionStatus::NONE: return "NONE";
+		case CellConnectionStatus::PRIMARY_SERVING: return "PRIMARY_SERVING";
+		case CellConnectionStatus::SECONDARY_SERVING: return "SECONDARY_SERVING";
+		}
+		return "?";
+	}
+
 	enum class EutranBands : int32_t
 	{
 		BAND_1 = 1,
@@ -417,6 +434,7 @@ namespace Radio_aidl { namespace network {
 
 namespace Radio_aidl {
 
+	template <> struct Codec<::Radio_aidl::network::CellConnectionStatus> : Enum_codec<::Radio_aidl::network::CellConnectionStatus, int32_t> { };
 	template <> struct Codec<::Radio_aidl::network::EutranBands> : Enum_codec<::Radio_aidl::network::EutranBands, int32_t> { };
 	template <> struct Codec<::Radio_aidl::network::NgranBands> : Enum_codec<::Radio_aidl::network::NgranBands, int32_t> { };
 	template <> struct Codec<::Radio_aidl::network::RegState> : Enum_codec<::Radio_aidl::network::RegState, int32_t> { };
@@ -652,9 +670,9 @@ namespace Radio_aidl { namespace network {
 		static constexpr int32_t STATUS_CURRENT = 2;
 		static constexpr int32_t STATUS_FORBIDDEN = 3;
 
-		::Radio_aidl::Str alphaLong { };
-		::Radio_aidl::Str alphaShort { };
-		::Radio_aidl::Str operatorNumeric { };
+		::Radio_aidl::Str_n<64> alphaLong { };
+		::Radio_aidl::Str_n<32> alphaShort { };
+		::Radio_aidl::Str_n<8> operatorNumeric { };
 		int32_t status { };
 
 		bool write(AParcel &p) const
@@ -683,14 +701,14 @@ namespace Radio_aidl { namespace network {
 
 	struct CellIdentityGsm
 	{
-		::Radio_aidl::Str mcc { };
-		::Radio_aidl::Str mnc { };
+		::Radio_aidl::Str_n<8> mcc { };
+		::Radio_aidl::Str_n<8> mnc { };
 		int32_t lac { };
 		int32_t cid { };
 		int32_t arfcn { };
 		uint8_t bsic { };
 		::Radio_aidl::network::OperatorInfo operatorNames { };
-		::Radio_aidl::Vec<::Radio_aidl::Str, 4> additionalPlmns { };
+		::Radio_aidl::Vec<::Radio_aidl::Str, 1> additionalPlmns { };
 
 		bool write(AParcel &p) const
 		{
@@ -727,7 +745,7 @@ namespace Radio_aidl { namespace network {
 	struct ClosedSubscriberGroupInfo
 	{
 		bool csgIndication { };
-		::Radio_aidl::Str homeNodebName { };
+		::Radio_aidl::Str_n<64> homeNodebName { };
 		int32_t csgIdentity { };
 
 		bool write(AParcel &p) const
@@ -754,14 +772,14 @@ namespace Radio_aidl { namespace network {
 
 	struct CellIdentityWcdma
 	{
-		::Radio_aidl::Str mcc { };
-		::Radio_aidl::Str mnc { };
+		::Radio_aidl::Str_n<8> mcc { };
+		::Radio_aidl::Str_n<8> mnc { };
 		int32_t lac { };
 		int32_t cid { };
 		int32_t psc { };
 		int32_t uarfcn { };
 		::Radio_aidl::network::OperatorInfo operatorNames { };
-		::Radio_aidl::Vec<::Radio_aidl::Str, 4> additionalPlmns { };
+		::Radio_aidl::Vec<::Radio_aidl::Str, 1> additionalPlmns { };
 		::Radio_aidl::Opt<::Radio_aidl::network::ClosedSubscriberGroupInfo> csgInfo { };
 
 		bool write(AParcel &p) const
@@ -800,14 +818,14 @@ namespace Radio_aidl { namespace network {
 
 	struct CellIdentityTdscdma
 	{
-		::Radio_aidl::Str mcc { };
-		::Radio_aidl::Str mnc { };
+		::Radio_aidl::Str_n<8> mcc { };
+		::Radio_aidl::Str_n<8> mnc { };
 		int32_t lac { };
 		int32_t cid { };
 		int32_t cpid { };
 		int32_t uarfcn { };
 		::Radio_aidl::network::OperatorInfo operatorNames { };
-		::Radio_aidl::Vec<::Radio_aidl::Str, 4> additionalPlmns { };
+		::Radio_aidl::Vec<::Radio_aidl::Str, 1> additionalPlmns { };
 		::Radio_aidl::Opt<::Radio_aidl::network::ClosedSubscriberGroupInfo> csgInfo { };
 
 		bool write(AParcel &p) const
@@ -883,15 +901,15 @@ namespace Radio_aidl { namespace network {
 
 	struct CellIdentityLte
 	{
-		::Radio_aidl::Str mcc { };
-		::Radio_aidl::Str mnc { };
+		::Radio_aidl::Str_n<8> mcc { };
+		::Radio_aidl::Str_n<8> mnc { };
 		int32_t ci { };
 		int32_t pci { };
 		int32_t tac { };
 		int32_t earfcn { };
 		::Radio_aidl::network::OperatorInfo operatorNames { };
 		int32_t bandwidth { };
-		::Radio_aidl::Vec<::Radio_aidl::Str, 4> additionalPlmns { };
+		::Radio_aidl::Vec<::Radio_aidl::Str, 1> additionalPlmns { };
 		::Radio_aidl::Opt<::Radio_aidl::network::ClosedSubscriberGroupInfo> csgInfo { };
 		::Radio_aidl::Vec<::Radio_aidl::network::EutranBands, 16> bands { };
 
@@ -935,14 +953,14 @@ namespace Radio_aidl { namespace network {
 
 	struct CellIdentityNr
 	{
-		::Radio_aidl::Str mcc { };
-		::Radio_aidl::Str mnc { };
+		::Radio_aidl::Str_n<8> mcc { };
+		::Radio_aidl::Str_n<8> mnc { };
 		int64_t nci { };
 		int32_t pci { };
 		int32_t tac { };
 		int32_t nrarfcn { };
 		::Radio_aidl::network::OperatorInfo operatorNames { };
-		::Radio_aidl::Vec<::Radio_aidl::Str, 4> additionalPlmns { };
+		::Radio_aidl::Vec<::Radio_aidl::Str, 1> additionalPlmns { };
 		::Radio_aidl::Vec<::Radio_aidl::network::NgranBands, 16> bands { };
 
 		bool write(AParcel &p) const
@@ -1026,34 +1044,6 @@ namespace Radio_aidl { namespace network {
 	};
 
 
-	struct EvdoSignalStrength
-	{
-		int32_t dbm { };
-		int32_t ecio { };
-		int32_t signalNoiseRatio { };
-
-		bool write(AParcel &p) const
-		{
-			::Radio_aidl::Parcelable_writer w(p);
-			return w.ok
-			    && ::Radio_aidl::put(p, dbm)
-			    && ::Radio_aidl::put(p, ecio)
-			    && ::Radio_aidl::put(p, signalNoiseRatio)
-			    && w.finish();
-		}
-
-		bool read(AParcel const &p)
-		{
-			::Radio_aidl::Parcelable_reader r(p);
-			if (!r.ok) return false;
-			if (r.more() && !::Radio_aidl::get(p, dbm)) return false;
-			if (r.more() && !::Radio_aidl::get(p, ecio)) return false;
-			if (r.more() && !::Radio_aidl::get(p, signalNoiseRatio)) return false;
-			return r.finish();
-		}
-	};
-
-
 	struct GsmSignalStrength
 	{
 		int32_t signalStrength { };
@@ -1077,6 +1067,140 @@ namespace Radio_aidl { namespace network {
 			if (r.more() && !::Radio_aidl::get(p, signalStrength)) return false;
 			if (r.more() && !::Radio_aidl::get(p, bitErrorRate)) return false;
 			if (r.more() && !::Radio_aidl::get(p, timingAdvance)) return false;
+			return r.finish();
+		}
+	};
+
+
+	struct CellInfoGsm
+	{
+		::Radio_aidl::network::CellIdentityGsm cellIdentityGsm { };
+		::Radio_aidl::network::GsmSignalStrength signalStrengthGsm { };
+
+		bool write(AParcel &p) const
+		{
+			::Radio_aidl::Parcelable_writer w(p);
+			return w.ok
+			    && ::Radio_aidl::put(p, cellIdentityGsm)
+			    && ::Radio_aidl::put(p, signalStrengthGsm)
+			    && w.finish();
+		}
+
+		bool read(AParcel const &p)
+		{
+			::Radio_aidl::Parcelable_reader r(p);
+			if (!r.ok) return false;
+			if (r.more() && !::Radio_aidl::get(p, cellIdentityGsm)) return false;
+			if (r.more() && !::Radio_aidl::get(p, signalStrengthGsm)) return false;
+			return r.finish();
+		}
+	};
+
+
+	struct WcdmaSignalStrength
+	{
+		int32_t signalStrength { };
+		int32_t bitErrorRate { };
+		int32_t rscp { };
+		int32_t ecno { };
+
+		bool write(AParcel &p) const
+		{
+			::Radio_aidl::Parcelable_writer w(p);
+			return w.ok
+			    && ::Radio_aidl::put(p, signalStrength)
+			    && ::Radio_aidl::put(p, bitErrorRate)
+			    && ::Radio_aidl::put(p, rscp)
+			    && ::Radio_aidl::put(p, ecno)
+			    && w.finish();
+		}
+
+		bool read(AParcel const &p)
+		{
+			::Radio_aidl::Parcelable_reader r(p);
+			if (!r.ok) return false;
+			if (r.more() && !::Radio_aidl::get(p, signalStrength)) return false;
+			if (r.more() && !::Radio_aidl::get(p, bitErrorRate)) return false;
+			if (r.more() && !::Radio_aidl::get(p, rscp)) return false;
+			if (r.more() && !::Radio_aidl::get(p, ecno)) return false;
+			return r.finish();
+		}
+	};
+
+
+	struct CellInfoWcdma
+	{
+		::Radio_aidl::network::CellIdentityWcdma cellIdentityWcdma { };
+		::Radio_aidl::network::WcdmaSignalStrength signalStrengthWcdma { };
+
+		bool write(AParcel &p) const
+		{
+			::Radio_aidl::Parcelable_writer w(p);
+			return w.ok
+			    && ::Radio_aidl::put(p, cellIdentityWcdma)
+			    && ::Radio_aidl::put(p, signalStrengthWcdma)
+			    && w.finish();
+		}
+
+		bool read(AParcel const &p)
+		{
+			::Radio_aidl::Parcelable_reader r(p);
+			if (!r.ok) return false;
+			if (r.more() && !::Radio_aidl::get(p, cellIdentityWcdma)) return false;
+			if (r.more() && !::Radio_aidl::get(p, signalStrengthWcdma)) return false;
+			return r.finish();
+		}
+	};
+
+
+	struct TdscdmaSignalStrength
+	{
+		int32_t signalStrength { };
+		int32_t bitErrorRate { };
+		int32_t rscp { };
+
+		bool write(AParcel &p) const
+		{
+			::Radio_aidl::Parcelable_writer w(p);
+			return w.ok
+			    && ::Radio_aidl::put(p, signalStrength)
+			    && ::Radio_aidl::put(p, bitErrorRate)
+			    && ::Radio_aidl::put(p, rscp)
+			    && w.finish();
+		}
+
+		bool read(AParcel const &p)
+		{
+			::Radio_aidl::Parcelable_reader r(p);
+			if (!r.ok) return false;
+			if (r.more() && !::Radio_aidl::get(p, signalStrength)) return false;
+			if (r.more() && !::Radio_aidl::get(p, bitErrorRate)) return false;
+			if (r.more() && !::Radio_aidl::get(p, rscp)) return false;
+			return r.finish();
+		}
+	};
+
+
+	struct CellInfoTdscdma
+	{
+		::Radio_aidl::network::CellIdentityTdscdma cellIdentityTdscdma { };
+		::Radio_aidl::network::TdscdmaSignalStrength signalStrengthTdscdma { };
+
+		bool write(AParcel &p) const
+		{
+			::Radio_aidl::Parcelable_writer w(p);
+			return w.ok
+			    && ::Radio_aidl::put(p, cellIdentityTdscdma)
+			    && ::Radio_aidl::put(p, signalStrengthTdscdma)
+			    && w.finish();
+		}
+
+		bool read(AParcel const &p)
+		{
+			::Radio_aidl::Parcelable_reader r(p);
+			if (!r.ok) return false;
+			if (r.more() && !::Radio_aidl::get(p, cellIdentityTdscdma)) return false;
+			if (r.more() && !::Radio_aidl::get(p, signalStrengthTdscdma)) return false;
 			return r.finish();
 		}
 	};
@@ -1117,6 +1241,31 @@ namespace Radio_aidl { namespace network {
 			if (r.more() && !::Radio_aidl::get(p, cqi)) return false;
 			if (r.more() && !::Radio_aidl::get(p, timingAdvance)) return false;
 			if (r.more() && !::Radio_aidl::get(p, cqiTableIndex)) return false;
+			return r.finish();
+		}
+	};
+
+
+	struct CellInfoLte
+	{
+		::Radio_aidl::network::CellIdentityLte cellIdentityLte { };
+		::Radio_aidl::network::LteSignalStrength signalStrengthLte { };
+
+		bool write(AParcel &p) const
+		{
+			::Radio_aidl::Parcelable_writer w(p);
+			return w.ok
+			    && ::Radio_aidl::put(p, cellIdentityLte)
+			    && ::Radio_aidl::put(p, signalStrengthLte)
+			    && w.finish();
+		}
+
+		bool read(AParcel const &p)
+		{
+			::Radio_aidl::Parcelable_reader r(p);
+			if (!r.ok) return false;
+			if (r.more() && !::Radio_aidl::get(p, cellIdentityLte)) return false;
+			if (r.more() && !::Radio_aidl::get(p, signalStrengthLte)) return false;
 			return r.finish();
 		}
 	};
@@ -1165,6 +1314,159 @@ namespace Radio_aidl { namespace network {
 	};
 
 
+	struct CellInfoNr
+	{
+		::Radio_aidl::network::CellIdentityNr cellIdentityNr { };
+		::Radio_aidl::network::NrSignalStrength signalStrengthNr { };
+
+		bool write(AParcel &p) const
+		{
+			::Radio_aidl::Parcelable_writer w(p);
+			return w.ok
+			    && ::Radio_aidl::put(p, cellIdentityNr)
+			    && ::Radio_aidl::put(p, signalStrengthNr)
+			    && w.finish();
+		}
+
+		bool read(AParcel const &p)
+		{
+			::Radio_aidl::Parcelable_reader r(p);
+			if (!r.ok) return false;
+			if (r.more() && !::Radio_aidl::get(p, cellIdentityNr)) return false;
+			if (r.more() && !::Radio_aidl::get(p, signalStrengthNr)) return false;
+			return r.finish();
+		}
+	};
+
+
+	struct EvdoSignalStrength
+	{
+		int32_t dbm { };
+		int32_t ecio { };
+		int32_t signalNoiseRatio { };
+
+		bool write(AParcel &p) const
+		{
+			::Radio_aidl::Parcelable_writer w(p);
+			return w.ok
+			    && ::Radio_aidl::put(p, dbm)
+			    && ::Radio_aidl::put(p, ecio)
+			    && ::Radio_aidl::put(p, signalNoiseRatio)
+			    && w.finish();
+		}
+
+		bool read(AParcel const &p)
+		{
+			::Radio_aidl::Parcelable_reader r(p);
+			if (!r.ok) return false;
+			if (r.more() && !::Radio_aidl::get(p, dbm)) return false;
+			if (r.more() && !::Radio_aidl::get(p, ecio)) return false;
+			if (r.more() && !::Radio_aidl::get(p, signalNoiseRatio)) return false;
+			return r.finish();
+		}
+	};
+
+
+	struct CellInfoCdma
+	{
+		::Radio_aidl::network::CellIdentityCdma cellIdentityCdma { };
+		::Radio_aidl::network::CdmaSignalStrength signalStrengthCdma { };
+		::Radio_aidl::network::EvdoSignalStrength signalStrengthEvdo { };
+
+		bool write(AParcel &p) const
+		{
+			::Radio_aidl::Parcelable_writer w(p);
+			return w.ok
+			    && ::Radio_aidl::put(p, cellIdentityCdma)
+			    && ::Radio_aidl::put(p, signalStrengthCdma)
+			    && ::Radio_aidl::put(p, signalStrengthEvdo)
+			    && w.finish();
+		}
+
+		bool read(AParcel const &p)
+		{
+			::Radio_aidl::Parcelable_reader r(p);
+			if (!r.ok) return false;
+			if (r.more() && !::Radio_aidl::get(p, cellIdentityCdma)) return false;
+			if (r.more() && !::Radio_aidl::get(p, signalStrengthCdma)) return false;
+			if (r.more() && !::Radio_aidl::get(p, signalStrengthEvdo)) return false;
+			return r.finish();
+		}
+	};
+
+
+	struct CellInfoRatSpecificInfo
+	{
+		enum class Tag : int32_t { gsm = 0, wcdma = 1, tdscdma = 2, lte = 3, nr = 4, cdma = 5 };
+
+		Tag tag = Tag::gsm;
+
+		::Radio_aidl::network::CellInfoGsm gsm { };
+		::Radio_aidl::network::CellInfoWcdma wcdma { };
+		::Radio_aidl::network::CellInfoTdscdma tdscdma { };
+		::Radio_aidl::network::CellInfoLte lte { };
+		::Radio_aidl::network::CellInfoNr nr { };
+		::Radio_aidl::network::CellInfoCdma cdma { };
+
+		bool write(AParcel &p) const
+		{
+			if (!::Radio_aidl::put(p, int32_t(tag))) return false;
+			switch (tag) {
+			case Tag::gsm: return ::Radio_aidl::put(p, gsm);
+			case Tag::wcdma: return ::Radio_aidl::put(p, wcdma);
+			case Tag::tdscdma: return ::Radio_aidl::put(p, tdscdma);
+			case Tag::lte: return ::Radio_aidl::put(p, lte);
+			case Tag::nr: return ::Radio_aidl::put(p, nr);
+			case Tag::cdma: return ::Radio_aidl::put(p, cdma);
+			}
+			return false;
+		}
+
+		bool read(AParcel const &p)
+		{
+			int32_t t = 0;
+			if (!::Radio_aidl::get(p, t)) return false;
+			switch (Tag(t)) {
+			case Tag::gsm: tag = Tag::gsm; return ::Radio_aidl::get(p, gsm);
+			case Tag::wcdma: tag = Tag::wcdma; return ::Radio_aidl::get(p, wcdma);
+			case Tag::tdscdma: tag = Tag::tdscdma; return ::Radio_aidl::get(p, tdscdma);
+			case Tag::lte: tag = Tag::lte; return ::Radio_aidl::get(p, lte);
+			case Tag::nr: tag = Tag::nr; return ::Radio_aidl::get(p, nr);
+			case Tag::cdma: tag = Tag::cdma; return ::Radio_aidl::get(p, cdma);
+			}
+			return false;
+		}
+	};
+
+
+	struct CellInfo
+	{
+		bool registered { };
+		::Radio_aidl::network::CellConnectionStatus connectionStatus { };
+		::Radio_aidl::network::CellInfoRatSpecificInfo ratSpecificInfo { };
+
+		bool write(AParcel &p) const
+		{
+			::Radio_aidl::Parcelable_writer w(p);
+			return w.ok
+			    && ::Radio_aidl::put(p, registered)
+			    && ::Radio_aidl::put(p, connectionStatus)
+			    && ::Radio_aidl::put(p, ratSpecificInfo)
+			    && w.finish();
+		}
+
+		bool read(AParcel const &p)
+		{
+			::Radio_aidl::Parcelable_reader r(p);
+			if (!r.ok) return false;
+			if (r.more() && !::Radio_aidl::get(p, registered)) return false;
+			if (r.more() && !::Radio_aidl::get(p, connectionStatus)) return false;
+			if (r.more() && !::Radio_aidl::get(p, ratSpecificInfo)) return false;
+			return r.finish();
+		}
+	};
+
+
 	struct RegStateResult
 	{
 		::Radio_aidl::network::RegState regState { };
@@ -1197,65 +1499,6 @@ namespace Radio_aidl { namespace network {
 			if (r.more() && !::Radio_aidl::get(p, cellIdentity)) return false;
 			if (r.more() && !::Radio_aidl::get(p, registeredPlmn)) return false;
 			if (r.more() && !::Radio_aidl::get(p, accessTechnologySpecificInfo)) return false;
-			return r.finish();
-		}
-	};
-
-
-	struct TdscdmaSignalStrength
-	{
-		int32_t signalStrength { };
-		int32_t bitErrorRate { };
-		int32_t rscp { };
-
-		bool write(AParcel &p) const
-		{
-			::Radio_aidl::Parcelable_writer w(p);
-			return w.ok
-			    && ::Radio_aidl::put(p, signalStrength)
-			    && ::Radio_aidl::put(p, bitErrorRate)
-			    && ::Radio_aidl::put(p, rscp)
-			    && w.finish();
-		}
-
-		bool read(AParcel const &p)
-		{
-			::Radio_aidl::Parcelable_reader r(p);
-			if (!r.ok) return false;
-			if (r.more() && !::Radio_aidl::get(p, signalStrength)) return false;
-			if (r.more() && !::Radio_aidl::get(p, bitErrorRate)) return false;
-			if (r.more() && !::Radio_aidl::get(p, rscp)) return false;
-			return r.finish();
-		}
-	};
-
-
-	struct WcdmaSignalStrength
-	{
-		int32_t signalStrength { };
-		int32_t bitErrorRate { };
-		int32_t rscp { };
-		int32_t ecno { };
-
-		bool write(AParcel &p) const
-		{
-			::Radio_aidl::Parcelable_writer w(p);
-			return w.ok
-			    && ::Radio_aidl::put(p, signalStrength)
-			    && ::Radio_aidl::put(p, bitErrorRate)
-			    && ::Radio_aidl::put(p, rscp)
-			    && ::Radio_aidl::put(p, ecno)
-			    && w.finish();
-		}
-
-		bool read(AParcel const &p)
-		{
-			::Radio_aidl::Parcelable_reader r(p);
-			if (!r.ok) return false;
-			if (r.more() && !::Radio_aidl::get(p, signalStrength)) return false;
-			if (r.more() && !::Radio_aidl::get(p, bitErrorRate)) return false;
-			if (r.more() && !::Radio_aidl::get(p, rscp)) return false;
-			if (r.more() && !::Radio_aidl::get(p, ecno)) return false;
 			return r.finish();
 		}
 	};
@@ -1429,6 +1672,17 @@ namespace Radio_aidl { namespace network {
 		{
 			return ::Radio_aidl::put(p, serial);
 		}
+
+		static bool encode_getCellInfoList(AParcel &p, int32_t serial)
+		{
+			return ::Radio_aidl::put(p, serial);
+		}
+
+		static bool encode_setCellInfoListRate(AParcel &p, int32_t serial, int32_t rate)
+		{
+			return ::Radio_aidl::put(p, serial)
+			    && ::Radio_aidl::put(p, rate);
+		}
 	};
 
 
@@ -1512,6 +1766,28 @@ namespace Radio_aidl { namespace network {
 	}
 
 
+	/**
+	 * IRadioNetwork.getCellInfoList (oneway)
+	 */
+	template <typename CONN>
+	inline bool getCellInfoList(CONN &conn, int32_t serial)
+	{
+		return ::Radio_aidl::transact_oneway(conn, IRadioNetwork::getCellInfoList, [&] (AParcel &p) {
+			return IRadioNetwork::encode_getCellInfoList(p, serial); });
+	}
+
+
+	/**
+	 * IRadioNetwork.setCellInfoListRate (oneway)
+	 */
+	template <typename CONN>
+	inline bool setCellInfoListRate(CONN &conn, int32_t serial, int32_t rate)
+	{
+		return ::Radio_aidl::transact_oneway(conn, IRadioNetwork::setCellInfoListRate, [&] (AParcel &p) {
+			return IRadioNetwork::encode_setCellInfoListRate(p, serial, rate); });
+	}
+
+
 	struct IRadioNetworkIndication
 	{
 		static constexpr char const *descriptor = "android.hardware.radio.network.IRadioNetworkIndication";
@@ -1570,6 +1846,12 @@ namespace Radio_aidl { namespace network {
 			return ::Radio_aidl::put(p, type)
 			    && ::Radio_aidl::put(p, signalStrength);
 		}
+
+		static bool encode_cellInfoList(AParcel &p, ::Radio_aidl::radio::RadioIndicationType type, ::Radio_aidl::Vec<::Radio_aidl::network::CellInfo, 16> const &records)
+		{
+			return ::Radio_aidl::put(p, type)
+			    && ::Radio_aidl::put(p, records);
+		}
 	};
 
 
@@ -1580,6 +1862,7 @@ namespace Radio_aidl { namespace network {
 	{
 		virtual void networkStateChanged(::Radio_aidl::radio::RadioIndicationType /* type */) { }
 		virtual void currentSignalStrength(::Radio_aidl::radio::RadioIndicationType /* type */, ::Radio_aidl::network::SignalStrength const &/* signalStrength */) { }
+		virtual void cellInfoList(::Radio_aidl::radio::RadioIndicationType /* type */, ::Radio_aidl::Vec<::Radio_aidl::network::CellInfo, 16> const &/* records */) { }
 
 		/* a known method without a decoder in the manifest */
 		virtual void unhandled(uint32_t /* code */, char const * /* method */) { }
@@ -1613,6 +1896,16 @@ namespace Radio_aidl { namespace network {
 				return true;
 			}
 			h.currentSignalStrength(a_type, a_signalStrength);
+			return true;
+		}
+		case IRadioNetworkIndication::cellInfoList: {
+			::Radio_aidl::radio::RadioIndicationType a_type { };
+			::Radio_aidl::Vec<::Radio_aidl::network::CellInfo, 16> a_records { };
+			if (!::Radio_aidl::get(in, a_type) || !::Radio_aidl::get(in, a_records)) {
+				h.decode_error(code, "cellInfoList");
+				return true;
+			}
+			h.cellInfoList(a_type, a_records);
 			return true;
 		}
 		default: break;
@@ -1750,6 +2043,17 @@ namespace Radio_aidl { namespace network {
 			return ::Radio_aidl::put(p, info)
 			    && ::Radio_aidl::put(p, manual);
 		}
+
+		static bool encode_getCellInfoListResponse(AParcel &p, ::Radio_aidl::radio::RadioResponseInfo const &info, ::Radio_aidl::Vec<::Radio_aidl::network::CellInfo, 16> const &cellInfo)
+		{
+			return ::Radio_aidl::put(p, info)
+			    && ::Radio_aidl::put(p, cellInfo);
+		}
+
+		static bool encode_setCellInfoListRateResponse(AParcel &p, ::Radio_aidl::radio::RadioResponseInfo const &info)
+		{
+			return ::Radio_aidl::put(p, info);
+		}
 	};
 
 
@@ -1764,6 +2068,8 @@ namespace Radio_aidl { namespace network {
 		virtual void getSignalStrengthResponse(::Radio_aidl::radio::RadioResponseInfo const &/* info */, ::Radio_aidl::network::SignalStrength const &/* signalStrength */) { }
 		virtual void setAllowedNetworkTypesBitmapResponse(::Radio_aidl::radio::RadioResponseInfo const &/* info */) { }
 		virtual void getNetworkSelectionModeResponse(::Radio_aidl::radio::RadioResponseInfo const &/* info */, bool /* manual */) { }
+		virtual void getCellInfoListResponse(::Radio_aidl::radio::RadioResponseInfo const &/* info */, ::Radio_aidl::Vec<::Radio_aidl::network::CellInfo, 16> const &/* cellInfo */) { }
+		virtual void setCellInfoListRateResponse(::Radio_aidl::radio::RadioResponseInfo const &/* info */) { }
 
 		/* a known method without a decoder in the manifest */
 		virtual void unhandled(uint32_t /* code */, char const * /* method */) { }
@@ -1839,6 +2145,25 @@ namespace Radio_aidl { namespace network {
 				return true;
 			}
 			h.getNetworkSelectionModeResponse(a_info, a_manual);
+			return true;
+		}
+		case IRadioNetworkResponse::getCellInfoListResponse: {
+			::Radio_aidl::radio::RadioResponseInfo a_info { };
+			::Radio_aidl::Vec<::Radio_aidl::network::CellInfo, 16> a_cellInfo { };
+			if (!::Radio_aidl::get(in, a_info) || !::Radio_aidl::get(in, a_cellInfo)) {
+				h.decode_error(code, "getCellInfoListResponse");
+				return true;
+			}
+			h.getCellInfoListResponse(a_info, a_cellInfo);
+			return true;
+		}
+		case IRadioNetworkResponse::setCellInfoListRateResponse: {
+			::Radio_aidl::radio::RadioResponseInfo a_info { };
+			if (!::Radio_aidl::get(in, a_info)) {
+				h.decode_error(code, "setCellInfoListRateResponse");
+				return true;
+			}
+			h.setCellInfoListRateResponse(a_info);
 			return true;
 		}
 		default: break;

@@ -23,12 +23,14 @@ callback android.hardware.radio.sim.IRadioSimIndication
 interface android.hardware.radio.network.IRadioNetwork
 	setResponseFunctions getVoiceRegistrationState getDataRegistrationState
 	getOperator getSignalStrength setAllowedNetworkTypesBitmap getNetworkSelectionMode
+	getCellInfoList setCellInfoListRate
 callback android.hardware.radio.network.IRadioNetworkResponse
 	getVoiceRegistrationStateResponse getDataRegistrationStateResponse
 	getOperatorResponse getSignalStrengthResponse
 	setAllowedNetworkTypesBitmapResponse getNetworkSelectionModeResponse
+	getCellInfoListResponse setCellInfoListRateResponse
 callback android.hardware.radio.network.IRadioNetworkIndication
-	networkStateChanged currentSignalStrength
+	networkStateChanged currentSignalStrength cellInfoList
 
 interface android.hardware.radio.messaging.IRadioMessaging
 	setResponseFunctions sendSms acknowledgeLastIncomingGsmSms
@@ -73,11 +75,11 @@ capacity android.hardware.radio.messaging.GsmSmsMessage.smscPdu 64
 capacity android.hardware.radio.sim.AppStatus 8
 capacity android.hardware.radio.voice.UusInfo 1
 capacity android.hardware.radio.voice.IRadioVoiceResponse.getCurrentCallsResponse.calls 7
-capacity android.hardware.radio.network.CellIdentityGsm.additionalPlmns 4
-capacity android.hardware.radio.network.CellIdentityWcdma.additionalPlmns 4
-capacity android.hardware.radio.network.CellIdentityTdscdma.additionalPlmns 4
-capacity android.hardware.radio.network.CellIdentityLte.additionalPlmns 4
-capacity android.hardware.radio.network.CellIdentityNr.additionalPlmns 4
+capacity android.hardware.radio.network.CellIdentityGsm.additionalPlmns 1
+capacity android.hardware.radio.network.CellIdentityWcdma.additionalPlmns 1
+capacity android.hardware.radio.network.CellIdentityTdscdma.additionalPlmns 1
+capacity android.hardware.radio.network.CellIdentityLte.additionalPlmns 1
+capacity android.hardware.radio.network.CellIdentityNr.additionalPlmns 1
 
 #
 # Data calls (mobile data M1). A SetupDataCallResult with the default
@@ -101,3 +103,29 @@ capacity android.hardware.radio.data.IRadioDataResponse.getDataCallListResponse.
 capacity android.hardware.radio.data.IRadioDataIndication.dataCallListChanged.dcList 4
 capacity android.hardware.radio.data.IRadioData.setupDataCall.addresses 1
 capacity android.hardware.radio.data.IRadioData.setupDataCall.dnses 1
+
+#
+# Cell info (rild_modem's channel 'cell_info'). A CellInfo holds the
+# identity and signal of every RAT (the union is a struct): with the default
+# capacities it takes 14 KB, a list of 16 of them 227 KB of the stack. The
+# strings of the identities are bounded instead (an MCC/MNC has at most 3
+# digits, the operator names and the CSG's home NodeB name are not used) and
+# their additional PLMNs to 1 (above), which brings a CellInfo to 3.2 KB and
+# a list to 51 KB; the registration results carry the same identities and
+# shrink alike (14 KB to 3 KB). A list holds the serving cell and the
+# neighbours the modem measures, those beyond 16 are dropped.
+#
+capacity android.hardware.radio.network.CellIdentityGsm.mcc 8
+capacity android.hardware.radio.network.CellIdentityGsm.mnc 8
+capacity android.hardware.radio.network.CellIdentityWcdma.mcc 8
+capacity android.hardware.radio.network.CellIdentityWcdma.mnc 8
+capacity android.hardware.radio.network.CellIdentityTdscdma.mcc 8
+capacity android.hardware.radio.network.CellIdentityTdscdma.mnc 8
+capacity android.hardware.radio.network.CellIdentityLte.mcc 8
+capacity android.hardware.radio.network.CellIdentityLte.mnc 8
+capacity android.hardware.radio.network.CellIdentityNr.mcc 8
+capacity android.hardware.radio.network.CellIdentityNr.mnc 8
+capacity android.hardware.radio.network.OperatorInfo.alphaLong 64
+capacity android.hardware.radio.network.OperatorInfo.alphaShort 32
+capacity android.hardware.radio.network.OperatorInfo.operatorNumeric 8
+capacity android.hardware.radio.network.ClosedSubscriberGroupInfo.homeNodebName 64
