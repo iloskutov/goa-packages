@@ -19,3 +19,6 @@ _/src/openssl-minimal
 _/src/zlib
 _/src/vfs_lxip
 _/src/vfs_pipe
+iloskutov_pixel7/src/location
+_/src/report_rom
+iloskutov_pixel7/src/sqlite3

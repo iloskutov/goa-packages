@@ -45,7 +45,7 @@ runtime | ram: 300M | caps: 1200 | binary: init
     + service File_system
     + service Android_chardev
 
-  . ISensorManager of sensor_manager, for gpsd of gnss_stack
+  . ISensorManager of sensor_manager, for gpsd of the pkg location
   + service Android_binder | + default-policy | + child sensor_manager
 
   + default-route

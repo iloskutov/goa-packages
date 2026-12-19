@@ -1,0 +1,188 @@
+#
+# The location service on Genode/Linux with scripted sources (dynamic_rom):
+#
+#   make -C genode-pub/build/arm_v8a_linux KERNEL=linux BOARD=linux \
+#        REPOSITORIES="<goa-packages>/location <the build's repositories>" \
+#        run/location_linux
+#
+# The binaries come from the build directory of the project ('goa build').
+# A client 'maps' asks for 'high' every second at 1 s and 9 s, a client
+# 'weather' for 'low' every 5 s at 10 s, with a timeout of the requests of
+# 20 s. The GNSS has fixes at 50 m/s from 4 s to 8 s, then none (a
+# tunnel); the modem reports a cell every 3 s, which cellid_import put into
+# the database from a file of OpenCellID in the store's import directory. Expected: the
+# demand 'high' asks GNSS and the cells, the position comes from the cell
+# until the first GNSS fix, from GNSS, then from the aged GNSS fix until
+# the cell is better, the demand drops to 'low' at 29 s and to none at
+# 30 s. A request of a client of the GNSS (channel 'gnss_request') at 35 s
+# asks for 'high' again.
+#
+
+assert {[have_spec linux]}
+
+set build_dir  [genode_dir]/../goa-packages/location/var/build/arm_v8a
+set cellid_dir [genode_dir]/../goa-packages/cellid/var/build/arm_v8a
+set sqlite_dir [genode_dir]/depot/iloskutov_pixel7/bin/arm_v8a/sqlite3/2026-11-29
+
+build { core init timer lib/ld lib/libc lib/libm lib/vfs lib/vfs_import lib/zlib
+        server/report_rom server/dynamic_rom server/vfs driver/rtc }
+
+create_boot_directory
+
+foreach binary { location cell_location } {
+	exec cp $build_dir/$binary [run_dir]/genode/ }
+exec cp $cellid_dir/cellid_import $sqlite_dir/sqlite3.lib.so [run_dir]/genode/
+
+proc gnss_fix { lat } {
+	return "+ gnss_state | active: yes | fix: 3d | utc: 2026-12-19 10:00:00 | latitude: $lat | longitude: 8.5400000 | altitude_m: 410.0 | speed_mps: 50.00 | bearing_deg: 0.0 | hdop: 1.0"
+}
+
+install_config "
+config
++ parent-provides
+  + service ROM
+  + service PD
+  + service RM
+  + service CPU
+  + service LOG
+
++ default | caps: 100 | ram: 4M
+
++ default-route
+  + any-service
+    + parent
+    + any-child
+
++ start timer
+  + provides | + service Timer
+
++ start linux_rtc | ld: no
+  + provides | + service Rtc
+
++ start report_rom
+  + provides
+    + service Report
+    + service ROM
+  + config | verbose: yes
+    + policy | label: location -> cell_position | report: cell_location -> cell_position
+
++ start store | ram: 8M
+  + binary vfs
+  + provides | + service File_system
+  + config
+    + vfs
+      + ram
+      + import
+        + dir location
+          + dir import
+            + inline 228.csv | : LTE,228,3,1234,56789012,101,8.5400000,47.4000000,900,10,1,1700000000,1700000000,0
+    + default-policy | root: / | writeable: yes
+
++ start cellid_import | caps: 200 | ram: 16M
+  + config | dir: /store/location | watch: store/location/import
+    + vfs
+      + dir store | + fs
+      + dir dev
+        + log
+        + rtc
+    + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc
+
++ start dynamic_rom
+  + provides | + service ROM
+  + config
+    + rom | name: location_request
+      + empty
+      + sleep | milliseconds: 1000
+      + inline
+        + location_request | seq: 1 | client: maps | interval_ms: 1000 | accuracy: high
+      + sleep | milliseconds: 8000
+      + inline
+        + location_request | seq: 2 | client: maps | interval_ms: 1000 | accuracy: high
+      + sleep | milliseconds: 1000
+      + inline
+        + location_request | seq: 1 | client: weather | interval_ms: 5000 | accuracy: low
+      + sleep | milliseconds: 600000
+    + rom | name: gnss_request
+      + empty
+      + sleep | milliseconds: 35000
+      + inline
+        + gnss_request | seq: 1
+      + sleep | milliseconds: 600000
+    + rom | name: gnss_state
+      + inline
+        + gnss_state | active: yes | fix: none
+      + sleep | milliseconds: 4000
+      + inline
+        [gnss_fix 47.3700000]
+      + sleep | milliseconds: 2000
+      + inline
+        [gnss_fix 47.3709000]
+      + sleep | milliseconds: 2000
+      + inline
+        + gnss_state | active: yes | fix: none
+      + sleep | milliseconds: 600000
+    + rom | name: cell_info
+      + inline
+        + cell_info | registered: yes
+          + cell | rat: lte | mcc: 228 | mnc: 3 | tac: 1234 | ci: 56789012 | pci: 101 | earfcn: 1300 | rsrp: -95 | serving: yes
+          + cell | rat: lte | pci: 77 | earfcn: 1300 | rsrp: -104
+      + sleep | milliseconds: 3000
+
++ start location | caps: 150
+  + config | idle_timeout_s: 20 | verbose: yes
+    + vfs
+      + dir dev
+        + log
+        + rtc
+    + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc
+  + route
+    + service ROM | label: location_request | + child dynamic_rom
+    + service ROM | label: gnss_request     | + child dynamic_rom
+    + service ROM | label: gnss_state       | + child dynamic_rom
+    + service ROM | label: cell_position    | + child report_rom
+    + any-service
+      + parent
+      + any-child
+
++ start cell_location | caps: 150 | ram: 12M
+  + config | db: /store/location/cells.db
+    + vfs
+      + dir store | + fs
+      + dir dev | + log
+    + libc | stdout: /dev/log | stderr: /dev/log
+  + route
+    + service ROM | label: cell_info | + child dynamic_rom
+    + any-service
+      + parent
+      + any-child
+-
+"
+
+build_boot_image [build_artifacts]
+
+append qemu_args " -nographic "
+
+run_genode_until {demand none.*request of gnss_client: high.*demand high, every 1000 ms} 60
+
+foreach pattern {
+	{\[init -> location\] demand high, every 1000 ms}
+	{report 'location -> gnss_request'}
+	{report 'location -> cell_info_request'}
+	{\[init -> cellid_import\] imported 228.csv: 1 rows, 1 cells added}
+	{\[init -> cell_location\] 1 known cell}
+	{\[init -> location\] source cell}
+	{\[init -> location\] source gnss}
+	{\[init -> location\] demand low, every 5000 ms}
+	{source: cell\s+\[init -> report_rom\]\s+\+ attribution \| text: Cell tower data from OpenCellID}
+} {
+	if {![regexp $pattern $output]} {
+		puts "missing: $pattern"
+		exit 1 }
+}
+
+# the aged GNSS fix gives way to the cell after the tunnel's start
+if {![regexp {source cell.*source gnss.*source cell} $output]} {
+	puts "no change from the aged GNSS fix to the cell"
+	exit 1 }
+
+puts "Test succeeded"

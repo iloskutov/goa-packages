@@ -13,8 +13,8 @@
  *
  * Values are shown as given; a missing one as a dash. Below the time of
  * the receiver, the system time (UTC as well), to compare them. While the
- * app runs, it requests positions (gnss_client/request.h): GNSS runs on
- * demand.
+ * app runs, it requests positions of accuracy 'high' from the location
+ * service (location_client/request.h): GNSS runs on demand.
  */
 
 /*
@@ -23,7 +23,7 @@
 
 #include <base/attached_rom_dataspace.h>
 #include <libc/component.h>
-#include <gnss_client/request.h>
+#include <location_client/request.h>
 
 #include <time.h>
 
@@ -359,12 +359,13 @@ struct Gnss_status::Main : Lvgl_genode::Window::Ui
 	Lvgl_genode::Window  _window;
 
 	/* GNSS runs while the app does */
-	Gnss::Request _gnss_request;
+	Location::Request _location_request;
 
 	Main(Genode::Env &env)
 	:
 		_env(env), _ttf(env, "LiberationSans-Regular.ttf"), _rom(env, "gnss_state"),
-		_runtime(env), _window(env, _runtime, *this, ""), _gnss_request(env)
+		_runtime(env), _window(env, _runtime, *this, ""),
+		_location_request(env, "gnss_status", 1000, Location::Request::HIGH)
 	{
 		_rom.sigh(_gnss_handler);
 

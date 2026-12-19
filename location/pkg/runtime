@@ -1,11 +1,17 @@
-runtime | ram: 480M | caps: 2300 | binary: init
+runtime | ram: 500M | caps: 2800 | binary: init
 + requires
   + android_chardev | name: gnss
   + android_binder
   + fs | name: gnss_fs | writeable: yes
   + fs | name: proprietary
   + report | name: gnss_state
+  + rom    | label: gnss_state
+  + report | name: location
+  + rom    | label: location_request
   + rom    | label: gnss_request
+  + report | name: cell_info_request
+  + rom    | label: cell_info
+  + fs     | name: cells
   + report | name: state
   + rtc
   + rm
@@ -38,6 +44,10 @@ runtime | ram: 480M | caps: 2300 | binary: init
   + rom vfs_pipe.lib.so
   + rom lxip.lib.so
   + rom ca-certificates.crt
+  + rom report_rom
+  + rom location
+  + rom cell_location
+  + rom sqlite3.lib.so
 + config
   + parent-provides
     + service ROM
@@ -75,7 +85,57 @@ runtime | ram: 480M | caps: 2300 | binary: init
   . the daemons and gnss_nmea are rings in shared memory of android_fifo
   . (loader config '+ fifo | ... | label:'), also those whose other end is
   . not there (chd, the GNSS HAL): they stay empty. gnss_nmea starts gpsd's
-  . job of periodic fixes and reports the channel 'gnss_state'.
+  . job of periodic fixes while 'location' asks for it and reports the
+  . channel 'gnss_state'.
+
+  . The channels inside the pkg: the request of location to gnss_nmea,
+  . the position of cell_location for location
+  + start report_rom | caps: 100 | ram: 1M
+    + provides
+      + service Report
+      + service ROM
+    + config
+      + policy | label: gnss_nmea -> gnss_request | report: location -> gnss_request
+      + policy | label: location -> cell_position | report: cell_location -> cell_position
+    + route
+      + any-service | + parent
+
+  . the position for the apps: merges their requests (channel
+  . location_request), runs GNSS for 'high', asks the modem for its cells
+  . for any request, and reports the best position of the sources as the
+  . channel 'location'
+  + start location | caps: 150 | ram: 4M
+    + config | idle_timeout_s: 60
+      + vfs
+        + dir dev
+          + log
+          + rtc
+      + libc | stdout: /dev/log | stderr: /dev/log | rtc: /dev/rtc
+    + route
+      + service ROM    | label: location_request  | + parent | label: location_request
+      + service ROM    | label: gnss_request      | + parent | label: gnss_request
+      + service ROM    | label: gnss_state        | + parent | label: gnss_state
+      + service ROM    | label: cell_position     | + child report_rom
+      + service Report | label: location          | + parent | label: location
+      + service Report | label: cell_info_request | + parent | label: cell_info_request
+      + service Report | label: gnss_request      | + child report_rom
+      + any-service | + parent
+
+  . the position of the modem's cells (channel cell_info of rild_modem),
+  . from the cell database /location/cells.db of the store, which the pkg
+  . 'cellid' imports from the user's download of OpenCellID
+  . (lf cellid import); every report from it carries its credit
+  + start cell_location | caps: 150 | ram: 12M
+    + config | db: /store/location/cells.db
+      + vfs
+        + dir store | + fs | label: cells -> /
+        + dir dev | + log
+      + libc | stdout: /dev/log | stderr: /dev/log
+    + route
+      + service ROM    | label: cell_info     | + parent | label: cell_info
+      + service File_system | label_prefix: cells -> | + parent | identity: cells
+      + service Report | label: cell_position | + child report_rom
+      + any-service | + parent
 
   + start rules | caps: 100 | ram: 2M
     . the orchestrator's rules, made by the bundle from init.gps.rc
@@ -192,7 +252,7 @@ runtime | ram: 480M | caps: 2300 | binary: init
     + route
       + service Android_fifo | + child android_fifo
       + service Report       | + parent | label: gnss_state
-      + service ROM | label: gnss_request | + parent | label: gnss_request
+      + service ROM | label: gnss_request | + child report_rom
       + any-service         | + parent
 
   . the assistance file of gpsd, Broadcom's LTO (predicted orbits of 7

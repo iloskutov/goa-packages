@@ -1,0 +1,91 @@
+The position of the phone for all apps of MüesliOS
+
+One service tells the apps where the phone is, from whatever source it
+has: GNSS while the sky is in view, else the modem's cells, with an
+accuracy that grows with the age of the last good fix (a train in a
+tunnel). Apps never read the GNSS daemons themselves; only the GNSS Status
+app reads the channel 'gnss_state'.
+
+:location:      merges the apps' requests and reports the best position of
+                the sources as the channel 'location'.
+:cell_location: a position from the cells that rild_modem reports
+                (channel 'cell_info'), by the cell database of the store
+                (/location/cells.db, SQLite), which the pkg 'cellid'
+                imports from the user's download of OpenCellID.
+
+The pkg 'location' runs them together with the GNSS daemons of the Pixel 7
+(see 'pkg/README').
+
+
+Channels
+~~~~~~~~
+
+An app keeps a 'Location::Request' (project 'location_client') while it
+needs positions. It reports at once and every 30 s:
+
+! location_request | seq: 3 | client: maps | interval_ms: 1000 | accuracy: high
+
+'client' tells the requests of the apps apart, they all go to the one
+channel. 'accuracy' is 'high' (GNSS), 'balanced' or 'low' (cells). The service merges the requests of the last
+'idle_timeout_s' (60 by default), as Android does: the shortest interval,
+the highest accuracy. It asks gnss_nmea for GNSS while one request is
+'high', the modem for its cells while there is any request, and stops
+both a while after the last request (their own timeouts).
+
+The position, at the merged interval while there is a request:
+
+! location | utc: 2026-12-19 09:18:13 | latitude: 47.3769000
+!          | longitude: 8.5417000 | accuracy_m: 6 | source: gnss
+!          | altitude_m: 410.0 | speed_mps: 1.20 | bearing_deg: 84.0
+
+'utc' is the time of the fix, 'source' gnss or cell, 'accuracy_m'
+the radius in m: of GNSS 5 x HDOP (at least 3 m), of cells their range or spread. Without a request the last position stays:
+an app that only needs to know roughly where the phone was reads it
+without a request ('utc' tells its age).
+
+The choice of the source (fusion.h): the GNSS fix while it is fresh
+('fresh_ms', 3000), else of the last fix of each source the one with the
+smallest accuracy once aged by the distance the phone may have moved: at
+the speed of the last GNSS fix, at least 'min_speed_mps' (2). Fixes older
+than 'max_age_s' (600) are not used.
+
+The cells, of rild_modem ('cell_info'), and their position
+('cell_position' inside the pkg):
+
+! cell_info | registered: yes
+! + cell | rat: lte | mcc: 228 | mnc: 3 | tac: 1234 | ci: 56789012 | pci: 101 | earfcn: 1300 | rsrp: -95 | serving: yes
+!
+! network_position | latitude: 47.3825000 | longitude: 8.5400000 | accuracy_m: 500 | source: cell | count: 2
+
+A database whose license asks for credit keeps it (OpenCellID's: in the
+table 'meta' of the cell database); every report that used its data
+carries it along, 'cell_position' and 'location' alike (OpenCellID's "API
+response metadata"):
+
+! location | ... | accuracy_m: 902 | source: cell
+! + attribution | text: Cell tower data from OpenCellID, licensed under CC BY-SA 4.0.
+!               | source: https://opencellid.org
+!               | license: https://creativecommons.org/licenses/by-sa/4.0/
+
+'changes' tells how we changed the data, if we did.
+
+One known cell gives its position and its range, several the mean
+weighted by signal and the larger of the smallest range and their
+spread (estimate.h).
+
+
+Database
+~~~~~~~~
+
+OpenCellID's files need the user's own key, so the user
+downloads the files of their countries and imports them with 'lf cellid
+import' (pkg 'cellid', see its README) into the one database of the
+store, which cell_location opens read-only for each lookup.
+
+
+Tests
+~~~~~
+
+The merging, the fusion and the estimate have a host test:
+
+! c++ -I src/include test/test_location.cc -o test_location && ./test_location

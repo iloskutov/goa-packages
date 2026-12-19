@@ -1,0 +1,28 @@
+The position of the phone for MüesliOS: GNSS and cells in one
+
+Apps ask for positions on the channel 'location_request' and read them
+from the channel 'location' (location_client/request.h). The pkg runs the
+GNSS of the Pixel 7 (the daemons of the former pkg 'gnss_stack'), the
+service 'location' that merges the requests and fuses the sources, and the
+source from the modem's cells ('cell_location', by the cell database
+that the pkg 'cellid' imports from the user's download of OpenCellID).
+
+Requirements:
+
+:android_chardev gnss: the device nodes of the receiver, 'bcm47765_gnss'
+  of the option 'gnss' of MüesliOS ('lf gnss on' before the install)
+:fs proprietary: the proprietary bundle (lf proprietary import): the
+  daemons, their libraries and configuration, the receiver's patch, the
+  orchestrator's rules (gnss/rules), gpsd's configuration for 'gnss_nmea'
+  (gnss/gps.xml)
+:fs gnss_fs: the daemons' state directory (option 'gnss')
+:report gnss_state, rom gnss_state: the channel of the GNSS fix and its
+  satellites, read by 'location', the Settings and the app 'gnss_status'
+:report location: the channel of the position for the apps
+:rom location_request: the channel of the apps' requests
+:report cell_info_request, rom cell_info: the channels of rild_modem's
+  cells (pkg 'modem_stack'): asked for while there is a request
+:fs cells: the store, for the cell database /location/cells.db
+:android_binder: Android's ISensorManager for gpsd, 'sensor_stack' (install
+  it before this pkg)
+:nic: the network for gnss_lto's download of the assistance file

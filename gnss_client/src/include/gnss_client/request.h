@@ -2,7 +2,10 @@
  * \brief  Request of positions from the GNSS of MüesliOS
  * \date   2026-12-17
  *
- * GNSS runs on demand: gnss_nmea of the pkg gnss_stack starts gpsd's job
+ * Superseded by location_client/request.h: the location service of the
+ * pkg location counts these requests as one client of accuracy 'high'.
+ *
+ * GNSS runs on demand: gnss_nmea of the pkg location starts gpsd's job
  * with the first request on the channel 'gnss_request' and stops it a
  * while (its 'idle_timeout_s', 60 s by default) after the last one. A
  * client keeps a 'Gnss::Request' while it needs positions, e.g. while its

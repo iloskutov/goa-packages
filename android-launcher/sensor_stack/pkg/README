@@ -4,7 +4,7 @@ The phone's own sensor multi-HAL under 'android_loader', as in the
 scenario 'sensors_pixel' of the Genode repository 'pixel': its sub-HAL
 'sensors.usf.so' talks to the sensors on the AoC through libusf.
 'sensor_manager' is the HAL's client: it serves Android's ISensorManager
-to the phone's daemons (gpsd of 'gnss_stack') and reports the latest value
+to the phone's daemons (gpsd of the pkg 'location') and reports the latest value
 of the accelerometer as the channel 'motion'.
 
 Requirements:
@@ -21,7 +21,7 @@ Requirements:
   sensor_manager activates them while clients request them and reports
   their latest events
 
-It provides 'android_binder': ISensorManager for 'gnss_stack', so install
+It provides 'android_binder': ISensorManager for the pkg 'location', so install
 it before that one.
 
 The board revision, which libusf reads from the device tree of the boot

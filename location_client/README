@@ -1,0 +1,14 @@
+Requests of positions from the location service of MüesliOS
+
+The service 'location' (project 'location') reports the position of the
+phone as the channel 'location' while clients request it on the channel
+'location_request'. The header 'location_client/request.h' has the
+request of a native client: an object that reports
+'location_request | seq: <n> | client: <name> | interval_ms: <ms> |
+accuracy: <high|balanced|low>' at once and every 30 s while it exists.
+
+The pkg of a client requires both channels:
+
+! + requires
+!   + report | name: location_request
+!   + rom    | label: location

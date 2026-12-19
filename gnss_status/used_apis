@@ -7,4 +7,4 @@ _/api/framebuffer_session
 _/api/timer_session
 _/api/lvgl
 _/api/report_session
-_/api/gnss_client
+_/api/location_client
