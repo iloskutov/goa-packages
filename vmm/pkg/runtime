@@ -7,6 +7,8 @@ runtime | ram: 1G | caps: 6000 | binary: vm_launcher
   + nic
   + rtc
   + timer
+  + rom    | label: location
+  + report | name: location_request
 + content
   + rom ld.lib.so
   + rom vm_launcher

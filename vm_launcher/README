@@ -25,6 +25,7 @@ Description:
 ! + gpu gpu0 | virgl: yes | width: 1080 | height: 2400
 ! + input input0
 ! + sound snd0
+! + gnss gnss0
 ! + rtc
 
 :vm: 'ram' of the guest (default 512M), 'cpus' (1), 'first_cpu' (0),
@@ -47,6 +48,11 @@ Description:
   VMM's 'earlycon' goes to the LOG.
 
 :rtc: the PL031 clock of the VMM, from the Rtc session.
+
+:gnss: a virtio console with the one port 'gnss.nmea': while the guest
+  has it open, the VMM requests positions of the location service
+  (channel 'location_request', accuracy 'high', every second) and passes
+  each one as the NMEA sentences GGA and RMC (accuracy as 5 m x HDOP).
 
 The VMM gets all RAM of the launcher that the other children do not
 need (its Mesa and the GPU buffers of the guest come from it), so give

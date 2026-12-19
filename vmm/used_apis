@@ -9,6 +9,7 @@ _/api/gui_session
 _/api/input_session
 _/api/nic_session
 _/api/play_session
+_/api/report_session
 _/api/rtc_session
 _/api/terminal_session
 _/api/timer_session

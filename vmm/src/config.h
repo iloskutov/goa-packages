@@ -49,7 +49,7 @@ class Vmm::Config
 
 			public:
 
-				enum Type { INVALID, CONSOLE, NET, BLOCK, GPU, INPUT, SOUND };
+				enum Type { INVALID, CONSOLE, NET, BLOCK, GPU, INPUT, SOUND, GNSS };
 
 				enum { MMIO_SIZE = 0x200 };
 
@@ -83,6 +83,7 @@ class Vmm::Config
 					if (type == "gpu")     return GPU;
 					if (type == "input")   return INPUT;
 					if (type == "sound")   return SOUND;
+					if (type == "gnss")    return GNSS;
 
 					return INVALID;
 				}

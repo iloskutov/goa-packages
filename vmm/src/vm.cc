@@ -23,6 +23,7 @@
 #include <virtio_block.h>
 #include <virtio_gpu.h>
 #include <virtio_input.h>
+#include <virtio_gnss.h>
 
 using Vmm::Vm;
 
@@ -168,6 +169,12 @@ Vm::Vm(Genode::Env &env, Heap &heap, Config &config)
 				Virtio_sound(dev.name.string(), (uint64_t)dev.mmio_start,
 				             dev.mmio_size, dev.irq, boot_cpu(), _bus, _ram,
 				             _device_list, env, heap);
+			return;
+		case Config::Virtio_device::GNSS:
+			new (_heap)
+				Virtio_gnss(dev.name.string(), (uint64_t)dev.mmio_start,
+				            dev.mmio_size, dev.irq, boot_cpu(),
+				            _bus, _ram, _device_list, env);
 			return;
 		case Config::Virtio_device::INPUT:
 		{

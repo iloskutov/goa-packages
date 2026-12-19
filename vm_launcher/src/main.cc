@@ -125,7 +125,7 @@ struct Vm_launcher::Main : Sandbox::State_handler
 		g.node("parent-provides", [&] {
 			static char const * const services[] {
 				"ROM", "PD", "RM", "CPU", "LOG", "Timer", "VM", "File_system",
-				"Gui", "Gpu", "Nic", "Rtc", "Event", "Play", "Record" };
+				"Gui", "Gpu", "Nic", "Rtc", "Event", "Play", "Record", "Report" };
 			for (char const *s : services)
 				g.node("service", [&] { g.attribute("name", s); }); });
 	}
@@ -255,6 +255,7 @@ struct Vm_launcher::Main : Sandbox::State_handler
 			if (node.has_type("gpu"))     device(node, "gpu");
 			if (node.has_type("input"))   device(node, "input");
 			if (node.has_type("sound"))   device(node, "sound");
+			if (node.has_type("gnss"))    device(node, "gnss");
 		});
 	}
 

@@ -82,5 +82,12 @@ A device of 'type: sound' is virtio-snd with one output stream (S16, 44.1
 or 48 kHz, mono or stereo), played into the Play sessions "left" and
 "right" (record_play_mixer) at the pace of the tx buffers (virtio_sound.h).
 
+A device of 'type: gnss' is a virtio console with the feature MULTIPORT
+and the one port 'gnss.nmea'. While the guest has the port open, the VMM
+reports the channel 'location_request' (client 'vmm', accuracy 'high',
+every second, renewed every 30 s) and passes each report of the ROM
+'location' as the NMEA sentences GGA and RMC (quality 1 for GNSS, 6 for a
+position of the cells, HDOP as the accuracy / 5 m) (virtio_gnss.h).
+
 It needs the VM service of base-hw (core). Tested with the bare-metal
 guests of repos/muesli/src/test/vm_guest, run scripts repos/muesli/run/vmm_*.
