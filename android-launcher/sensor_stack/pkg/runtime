@@ -1,4 +1,4 @@
-runtime | ram: 300M | caps: 1200 | binary: init
+runtime | ram: 128M | caps: 1200 | binary: init
 + requires
   + android_chardev | name: aoc
   + fs | name: proprietary
@@ -81,7 +81,7 @@ runtime | ram: 300M | caps: 1200 | binary: init
     + route
       + any-service | + parent
 
-  + start sensors_hal | caps: 600 | ram: 256M
+  + start sensors_hal | caps: 600 | ram: 96M
     . the multi-HAL with the sub-HAL of the AoC only, in place of the
     . phone's hals.conf, which also names the HAL of dynamic sensors (uhid);
     . the board revision, which libusf takes to select the sensor registry,

@@ -1,4 +1,4 @@
-runtime | ram: 500M | caps: 2800 | binary: init
+runtime | ram: 192M | caps: 2800 | binary: init
 + requires
   + android_chardev | name: gnss
   + android_binder
@@ -165,7 +165,7 @@ runtime | ram: 500M | caps: 2800 | binary: init
     + provides | + service Android_fifo
     + route | + any-service | + parent
 
-  + start modem_orchestrator | caps: 1200 | ram: 420M
+  + start modem_orchestrator | caps: 1200 | ram: 112M
     + config
       + class_start main
       + parent-provides
@@ -185,7 +185,7 @@ runtime | ram: 500M | caps: 2800 | binary: init
       . config of the phone, gpsd's from the bundle (gnss/gps.xml) in front
       . of the phone's: the control pipe, NMEA into gnss_nmea's fifo, the
       . job 'Periodic'
-      + template | service: lhd | caps: 400 | ram: 128M
+      + template | service: lhd | caps: 400 | ram: 32M
         + loader | log_level: warn
           + env | value: ANDROID_ROOT=/system
           + chardev | prefix: /dev/ttyBCM
@@ -208,7 +208,7 @@ runtime | ram: 500M | caps: 2800 | binary: init
               + jitterentropy random
               + rtc
           + libc | stdout: /dev/log | stderr: /dev/log | rng: /dev/random | rtc: /dev/rtc | cwd: /
-      + template | service: gpsd | caps: 400 | ram: 256M
+      + template | service: gpsd | caps: 400 | ram: 64M
         + loader
           + env | value: ANDROID_ROOT=/system
           + fifo | path: /data/vendor/gps/glgpsctrl | label: glgpsctrl

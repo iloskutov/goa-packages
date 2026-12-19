@@ -55,7 +55,7 @@ struct Vm_launcher::Main : Sandbox::State_handler
 	Sandbox _sandbox { _env, *this };
 
 	/* RAM of the launcher itself and of the children beside the VMM */
-	enum : uint64_t { OWN_RAM = 16ull << 20, ROM_RAM = 160ull << 20,
+	enum : uint64_t { OWN_RAM = 16ull << 20, ROM_RAM = 32ull << 20,
 	                  DISK_RAM = 12ull << 20, CONSOLE_RAM = 2ull << 20 };
 
 	/* the RAM of the install */

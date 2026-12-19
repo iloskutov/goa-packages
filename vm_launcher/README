@@ -52,5 +52,5 @@ The VMM gets all RAM of the launcher that the other children do not
 need (its Mesa and the GPU buffers of the guest come from it), so give
 the install more than the guest's RAM, for a guest with virgl some
 hundred MiB more. The launcher's config: 'vmm_ram' (128M) the least RAM of
-the VMM beside the guest's, 'vmm_caps' (4000), 'rom_ram' (160M) the RAM of 'fs_rom', which
-holds the kernel and the initrd.
+the VMM beside the guest's, 'vmm_caps' (4000), 'rom_ram' (32M) the RAM of 'fs_rom', which
+holds the kernel and the initrd (more for a large initrd).
