@@ -20,6 +20,9 @@ Requirements:
 :report sensors, rom sensors_request: the channels of the test sensors:
   sensor_manager activates them while clients request them and reports
   their latest events
+:report motion_state, rom motion_state_request: the motion state for the
+  location service (steps, heading, stillness), every second while
+  requested
 
 It provides 'android_binder': ISensorManager for the pkg 'location', so install
 it before that one.

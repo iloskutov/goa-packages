@@ -32,6 +32,15 @@ namespace Location {
 		double const y   = (b.latitude - a.latitude)*rad;
 		return R*sqrt(x*x + y*y);
 	}
+
+	/* the position 'east_m' and 'north_m' away, equirectangular */
+	inline Position offset(Position p, double east_m, double north_m)
+	{
+		double const R   = 6371000.0;
+		double const rad = M_PI/180;
+		return { p.latitude  + north_m/R/rad,
+		         p.longitude + east_m/(R*cos(p.latitude*rad))/rad };
+	}
 }
 
 #endif /* _INCLUDE__LOCATION__GEO_H_ */

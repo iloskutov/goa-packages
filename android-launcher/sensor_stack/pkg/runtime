@@ -5,6 +5,8 @@ runtime | ram: 300M | caps: 1200 | binary: init
   + report | name: motion
   + report | name: sensors
   + rom    | label: sensors_request
+  + report | name: motion_state
+  + rom    | label: motion_state_request
   + report | name: state
   + rtc
   + rm
@@ -147,5 +149,7 @@ runtime | ram: 300M | caps: 1200 | binary: init
       + service Report         | label: motion  | + parent | label: motion
       + service Report         | label: sensors | + parent | label: sensors
       + service ROM            | label: sensors_request | + parent | label: sensors_request
+      + service Report         | label: motion_state    | + parent | label: motion_state
+      + service ROM            | label: motion_state_request | + parent | label: motion_state_request
       + any-service            | + parent
 -

@@ -17,8 +17,11 @@
  * the merged one needs: GNSS for 'high' (its request 'gnss_request' to
  * gnss_nmea), the cells of the modem for every request (the channel
  * 'cell_info_request' to rild_modem, whose cells 'cell_location' turns
- * into 'cell_position'). The best position of the sources (fusion.h) is
- * reported at the merged interval; without a request, the last one stays.
+ * into 'cell_position'), and the motion state of sensor_manager for every
+ * request (the channel 'motion_state_request'), which moves an older fix
+ * by the steps walked (fusion.h). The best position of the sources (fusion.h) is
+ * reported at the merged interval, 'source: none' without a position while
+ * there is a request; without a request, the last report stays.
  * A position from the cells carries the credit of their database, its
  * 'attribution' node (attribution.h).
  */
@@ -77,10 +80,11 @@ struct Location::Main
 	Expanding_reporter _location     { _env, "location",          "location" };
 	Expanding_reporter _gnss_request { _env, "gnss_request",      "gnss_request" };
 	Expanding_reporter _cell_request { _env, "cell_info_request", "cell_info_request" };
+	Expanding_reporter _motion_request { _env, "motion_state_request", "motion_state_request" };
 
-	unsigned _gnss_seq = 0, _cell_seq = 0;
-	uint64_t _gnss_asked_ms = 0, _cell_asked_ms = 0;
-	bool     _gnss_asked = false, _cell_asked = false;
+	unsigned _gnss_seq = 0, _cell_seq = 0, _motion_seq = 0;
+	uint64_t _gnss_asked_ms = 0, _cell_asked_ms = 0, _motion_asked_ms = 0;
+	bool     _gnss_asked = false, _cell_asked = false, _motion_asked = false;
 
 	Demand::Merged _merged { Accuracy::NONE, 0 };
 	Source         _source = Source::NONE;
@@ -105,6 +109,8 @@ struct Location::Main
 		    _gnss_request, _gnss_seq);
 		ask(_merged.accuracy != Accuracy::NONE, _cell_asked, _cell_asked_ms,
 		    _cell_request, _cell_seq);
+		ask(_merged.accuracy != Accuracy::NONE, _motion_asked, _motion_asked_ms,
+		    _motion_request, _motion_seq);
 	}
 
 	static Value _fmt(char const *f, double v)
@@ -128,12 +134,21 @@ struct Location::Main
 	void _report(uint64_t now)
 	{
 		Fix const f = _fusion.best(now);
-		if (!f.valid())
-			return;
 
 		if (f.source != _source) {
-			log("source ", name(f.source), ", accuracy ", unsigned(f.accuracy_m), " m");
+			if (f.valid())
+				log("source ", name(f.source), ", accuracy ", unsigned(f.accuracy_m), " m");
+			else
+				log("source none");
 			_source = f.source;
+		}
+
+		/* no position: the apps must not take the last one as current */
+		if (!f.valid()) {
+			_location.generate([&] (Generator &g) {
+				g.attribute("utc",    _utc(0));
+				g.attribute("source", name(Source::NONE)); });
+			return;
 		}
 
 		_location.generate([&] (Generator &g) {
@@ -263,20 +278,46 @@ struct Location::Main
 	/* the credit of the database of the last position of the cells */
 	Attribution _cell_attribution { };
 
+	/* the motion state of sensor_manager: steps, heading, stillness */
+	Attached_rom_dataspace _motion { _env, "motion_state" };
+
+	Signal_handler<Main> _motion_handler { _env.ep(), *this, &Main::_handle_motion };
+
+	void _handle_motion()
+	{
+		_motion.update();
+		Node const m = _motion.node();
+		if (!m.has_type("motion_state") || !m.has_attribute("steps"))
+			return;
+
+		_fusion.motion(Motion {
+			.t_ms        = _now_ms(),
+			.steps       = m.attribute_value("steps", 0ULL),
+			.heading_deg = m.attribute_value("heading_deg", 0.0),
+			.still       = m.attribute_value("still", false),
+			/* a heading the sensor calls unreliable is none */
+			.has_heading = m.has_attribute("heading_deg")
+			            && m.attribute_value("heading_accuracy", 3) != 0 });
+	}
+
 	Attached_rom_dataspace _cell { _env, "cell_position" };
 
 	Signal_handler<Main> _cell_handler { _env.ep(), *this, &Main::_handle_cell };
 
-	/* 'network_position' of cell_location, or none */
+	/*
+	 * 'network_position' of cell_location, or none: no known cell in
+	 * reach. The last cell fix then ages out as an old GNSS fix does, with
+	 * the credit of its database.
+	 */
 	void _handle_cell()
 	{
 		_cell.update();
 		Node const p = _cell.node();
-		_cell_attribution = Attribution::of(p);
-		if (!p.has_attribute("latitude")) {
-			_fusion.clear(Source::CELL);
+		if (!p.has_attribute("latitude") || !p.has_attribute("longitude")
+		 || !p.has_attribute("accuracy_m"))
 			return;
-		}
+
+		_cell_attribution = Attribution::of(p);
 		Fix f { };
 		f.source     = Source::CELL;
 		f.pos        = { p.attribute_value("latitude", 0.0), p.attribute_value("longitude", 0.0) };
@@ -292,6 +333,7 @@ struct Location::Main
 		_gnss_client_request.sigh(_gnss_client_handler);
 		_gnss.sigh(_gnss_handler);
 		_cell.sigh(_cell_handler);
+		_motion.sigh(_motion_handler);
 
 		/* the position the cells' source reported before the start */
 		_handle_cell();

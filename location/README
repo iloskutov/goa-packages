@@ -39,15 +39,39 @@ The position, at the merged interval while there is a request:
 !          | altitude_m: 410.0 | speed_mps: 1.20 | bearing_deg: 84.0
 
 'utc' is the time of the fix, 'source' gnss or cell, 'accuracy_m'
-the radius in m: of GNSS 5 x HDOP (at least 3 m), of cells their range or spread. Without a request the last position stays:
-an app that only needs to know roughly where the phone was reads it
-without a request ('utc' tells its age).
+the radius in m: of GNSS 5 x HDOP (at least 3 m), of cells their range or
+spread. While there is a request but no usable fix, the service says so:
+
+! location | utc: 2026-12-19 09:30:02 | source: none
+
+Without a request the last report stays: an app that only needs to know
+roughly where the phone was reads it without a request ('utc' tells its
+age).
 
 The choice of the source (fusion.h): the GNSS fix while it is fresh
 ('fresh_ms', 3000), else of the last fix of each source the one with the
 smallest accuracy once aged by the distance the phone may have moved: at
-the speed of the last GNSS fix, at least 'min_speed_mps' (2). Fixes older
-than 'max_age_s' (600) are not used.
+the speed of the last GNSS fix while that fix is younger than 'max_age_s',
+at least 'min_speed_mps' (2). Fixes older than 'max_age_s' (600) are not
+used. A source without a position (GNSS without a fix, only cells the
+database lacks) keeps its last fix, which ages out.
+
+Motion: while there is a request, the service asks sensor_manager (pkg
+sensor_stack) for the motion state of the phone (channel 'motion_state'):
+
+! motion_state | seq: 17 | steps: 42 | heading_deg: 87 | heading_accuracy: 3 | still: yes
+
+The steps since a fix move its position along the walking direction,
+with 10 % of the distance walked as error (dead reckoning of a walk
+through an underground station). The walking direction is the heading
+plus an offset learned from the bearings of GNSS fixes during a walk: in
+a pocket, the phone points anywhere. Until 5 samples agree, and without
+a heading (or with 'heading_accuracy: 0', unreliable), the steps move
+nothing and add all of their distance to the error. Seconds of steps or of stillness do not age a fix,
+the rest does (a vehicle), all of them without a motion state, and all of
+them after a GNSS fix faster than a walk (3 m/s): a smooth ride looks
+still, a bumpy one makes steps. The step length (0.7 m at first) is
+learned from the GNSS speed during a walk.
 
 The cells, of rild_modem ('cell_info'), and their position
 ('cell_position' inside the pkg):

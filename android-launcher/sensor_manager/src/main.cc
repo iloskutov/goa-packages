@@ -38,6 +38,20 @@
  * acknowledged on the wake-lock queue, the multi-HAL times its wake lock
  * out.
  *
+ * On request, it reports the motion state of the phone for the location
+ * service's dead reckoning as report 'motion_state', every second: while
+ * clients report the channel 'motion_state_request' (as 'sensors_request'),
+ * it activates the step counter and the orientation sensor:
+ *
+ *   motion_state | seq: 17 | steps: 42 | heading_deg: 87 | heading_accuracy: 3 | still: yes
+ *
+ * 'steps' counts from the activation, 'heading_deg' is the azimuth of the
+ * orientation sensor (clockwise from north, missing until its first
+ * event), 'heading_accuracy' the status of that event (Android's 0
+ * unreliable, 1 low, 2 medium, 3 high), and 'still' tells that the magnitude of the accelerometer, which
+ * runs anyway, varied by less than 'still_std' (config, m/s^2, default
+ * 0.08) in each of the last two seconds.
+ *
  * The event queue and the wake-lock queue are fast message queues (FMQ)
  * of libfmq in dataspaces of their own, passed as file descriptors. The
  * HAL wakes their readers by a futex on a word in the queue, which reaches
@@ -57,6 +71,7 @@
 #include <root/component.h>
 #include <timer_session/connection.h>
 
+#include <math.h>
 #include <stdio.h>
 
 #include <android_binder/client.h>
@@ -109,7 +124,8 @@ namespace Sensor_manager {
 
 	enum Payload_tag { VEC3 = 0, VEC4, UNCAL, META, SCALAR, STEP_COUNT };
 
-	enum { SENSOR_TYPE_META_DATA = 0, SENSOR_TYPE_ACCELEROMETER = 1 };
+	enum { SENSOR_TYPE_META_DATA = 0, SENSOR_TYPE_ACCELEROMETER = 1,
+	       SENSOR_TYPE_ORIENTATION = 3, SENSOR_TYPE_STEP_COUNTER = 19 };
 
 	/* an Event of the queue as parcelable, false for a payload not handled */
 	static bool write_event(AParcel *p, uint8_t const *e)
@@ -361,6 +377,111 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 
 	Expanding_reporter _sensors_report { _env, "sensors", "sensors" };
 
+	/* --- the motion state --- */
+
+	Attached_rom_dataspace _motion_request { _env, "motion_state_request" };
+
+	Signal_handler<Sensor_hal> _motion_request_handler {
+		_env.ep(), *this, &Sensor_hal::_handle_motion_request };
+
+	Expanding_reporter _motion_state { _env, "motion_state", "motion_state" };
+
+	enum { MOTION_PERIOD_NS = 200*1000*1000 };
+
+	int32_t  _step_counter = -1, _orientation = -1;   /* handles */
+	bool     _motion_active     = false;
+	uint64_t _motion_request_ms = 0;
+	uint64_t _motion_report_ms  = 0;
+	unsigned _motion_seq        = 0;
+
+	bool     _steps_valid = false, _heading_valid = false;
+	int64_t  _steps_base  = 0, _steps = 0;
+	float    _heading     = 0;
+	int8_t   _heading_accuracy = 0;
+
+	/* the magnitude of the accelerometer in the current second */
+	double   _acc_sum = 0, _acc_sum2 = 0;
+	unsigned _acc_n   = 0;
+	bool     _still_before = false, _still = false;
+
+	double const _still_std = _config.node().attribute_value("still_std", 0.08);
+
+	void _set_motion_active(bool active)
+	{
+		_motion_active = active;
+		_steps_valid   = _heading_valid = false;
+		_steps         = 0;
+		log("motion state ", active ? "active" : "inactive");
+		if (_step_counter >= 0) update(_step_counter);
+		if (_orientation  >= 0) update(_orientation);
+	}
+
+	void _handle_motion_request()
+	{
+		_motion_request.update();
+		if (!_polling) return;
+		_motion_request_ms = _now_ms();
+		if (!_motion_active) _set_motion_active(true);
+	}
+
+	void _motion_event(int32_t handle, uint8_t const *e)
+	{
+		if (handle == _step_counter) {
+			int64_t count = 0;
+			Genode::memcpy(&count, e + EVENT_VALUE, 8);
+			if (!_steps_valid) { _steps_base = count; _steps_valid = true; }
+			if (count >= _steps_base) _steps = count - _steps_base;
+		}
+		if (handle == _orientation) {
+			Genode::memcpy(&_heading, e + EVENT_VALUE, sizeof(_heading));
+			Genode::memcpy(&_heading_accuracy, e + EVENT_VALUE + 12, 1);   /* Vec3: after x, y, z */
+			_heading_valid = true;
+		}
+	}
+
+	void _accel_sample(float const v[3])
+	{
+		double const m = sqrt(double(v[0])*v[0] + double(v[1])*v[1] + double(v[2])*v[2]);
+		_acc_sum  += m;
+		_acc_sum2 += m*m;
+		_acc_n++;
+	}
+
+	/* every second: the stillness of the second, the report */
+	void _motion_tick()
+	{
+		uint64_t const now = _now_ms();
+		if (now - _motion_report_ms < 1000) return;
+		_motion_report_ms = now;
+
+		bool still_now = false;
+		if (_acc_n > 10) {
+			double const mean = _acc_sum/_acc_n;
+			double const var  = _acc_sum2/_acc_n - mean*mean;
+			still_now = var < _still_std*_still_std;
+		}
+		_still        = still_now && _still_before;
+		_still_before = still_now;
+		_acc_sum = _acc_sum2 = 0;
+		_acc_n   = 0;
+
+		if (!_motion_active) return;
+
+		if (now - _motion_request_ms > _idle_timeout_s*1000ULL) {
+			_set_motion_active(false);
+			return;
+		}
+		_motion_state.generate([&] (Generator &g) {
+			g.attribute("seq",   ++_motion_seq);
+			g.attribute("steps", _steps);
+			if (_heading_valid) {
+				g.attribute("heading_deg", unsigned(_heading + 0.5f) % 360);
+				g.attribute("heading_accuracy", int(_heading_accuracy));
+			}
+			g.attribute("still", _still);
+		});
+	}
+
 	unsigned const _idle_timeout_s =
 		_config.node().attribute_value("idle_timeout_s", 60U);
 
@@ -576,9 +697,12 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 			if (_tests_active)
 				if (Test_sensor *t = _test(handle)) _store_test_event(*t, e);
 
+			if (_motion_active) _motion_event(handle, e);
+
 			if (handle != _accel || type != SENSOR_TYPE_ACCELEROMETER) continue;
 
 			Genode::memcpy(v, e + EVENT_VALUE, sizeof(v));
+			_accel_sample(v);
 			_accel_events++;
 			got = true;
 		}
@@ -586,6 +710,7 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 
 		_check_test_timeout();
 		_report_tests();
+		_motion_tick();
 
 		if (!got) return;
 
@@ -645,6 +770,10 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 
 		if (type == SENSOR_TYPE_ACCELEROMETER && !(flags & FLAG_WAKE_UP) && _accel < 0)
 			_accel = handle;
+		if (type == SENSOR_TYPE_STEP_COUNTER && !(flags & FLAG_WAKE_UP) && _step_counter < 0)
+			_step_counter = handle;
+		if (type == SENSOR_TYPE_ORIENTATION && !(flags & FLAG_WAKE_UP) && _orientation < 0)
+			_orientation = handle;
 
 		for (Test_sensor &t : _tests)
 			if (t.type == type && t.wake_up == bool(flags & FLAG_WAKE_UP) && t.handle < 0) {
@@ -706,6 +835,7 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 	{
 		_timer.sigh(_timer_handler);
 		_request.sigh(_request_handler);
+		_motion_request.sigh(_motion_request_handler);
 		_connect();
 	}
 
@@ -778,6 +908,9 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 		if (handle == _accel) use({ 20*1000*1000, 0 });   /* channel 'motion', 50 Hz */
 
 		if (_tests_active && _test(handle)) use({ TEST_PERIOD_NS, 0 });
+
+		if (_motion_active && (handle == _step_counter || handle == _orientation))
+			use({ MOTION_PERIOD_NS, 0 });
 
 		for (User const *u : _users) {
 			User::Rate r { };

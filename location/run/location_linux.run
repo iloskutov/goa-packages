@@ -15,7 +15,13 @@
 # until the first GNSS fix, from GNSS, then from the aged GNSS fix until
 # the cell is better, the demand drops to 'low' at 29 s and to none at
 # 30 s. A request of a client of the GNSS (channel 'gnss_request') at 35 s
-# asks for 'high' again.
+# asks for 'high' again. From 33 s the modem reports only an unknown cell:
+# the last cell fix stays and ages, fixes live 15 s ('max_age_s'), so the
+# GNSS fix of 8 s is gone at 23 s, the cell fix of 33 s at 48 s, and then
+# the service reports 'source: none'. sensor_manager's motion state (dynamic_rom) has
+# 5 steps north in each of the seconds 9 to 11, when the GNSS fix is no
+# longer fresh: no GNSS fix of a walk taught the heading's offset, so the
+# aged GNSS position stays, the 7 m (10 steps of 0.7 m) add to its error.
 #
 
 assert {[have_spec linux]}
@@ -35,6 +41,36 @@ exec cp $cellid_dir/cellid_import $sqlite_dir/sqlite3.lib.so [run_dir]/genode/
 
 proc gnss_fix { lat } {
 	return "+ gnss_state | active: yes | fix: 3d | utc: 2026-12-19 10:00:00 | latitude: $lat | longitude: 8.5400000 | altitude_m: 410.0 | speed_mps: 50.00 | bearing_deg: 0.0 | hdop: 1.0"
+}
+
+# the known cell every 3 s until 33 s, then only a cell the database lacks
+proc cell_infos { } {
+	set out ""
+	for {set i 0} {$i < 11} {incr i} {
+		append out "      + inline\n"
+		append out "        + cell_info | registered: yes\n"
+		append out "          + cell | rat: lte | mcc: 228 | mnc: 3 | tac: 1234 | ci: 56789012 | pci: 101 | earfcn: 1300 | rsrp: -95 | serving: yes\n"
+		append out "          + cell | rat: lte | pci: 77 | earfcn: 1300 | rsrp: -104\n"
+		append out "      + sleep | milliseconds: 3000\n"
+	}
+	append out "      + inline\n"
+	append out "        + cell_info | registered: yes\n"
+	append out "          + cell | rat: lte | mcc: 228 | mnc: 3 | tac: 1234 | ci: 11111111 | pci: 102 | earfcn: 1300 | rsrp: -95 | serving: yes\n"
+	append out "      + sleep | milliseconds: 600000\n"
+	return $out
+}
+
+# a motion state every second: 5 steps north in each of the seconds 9 to 11
+proc motion_states { } {
+	set out ""
+	set steps 0
+	for {set i 0} {$i < 60} {incr i} {
+		if {$i == 10 || $i == 11} { incr steps 5 }
+		append out "      + inline\n"
+		append out "        + motion_state | seq: $i | steps: $steps | heading_deg: 0 | still: no\n"
+		append out "      + sleep | milliseconds: 1000\n"
+	}
+	return $out
 }
 
 install_config "
@@ -121,15 +157,11 @@ config
       + inline
         + gnss_state | active: yes | fix: none
       + sleep | milliseconds: 600000
-    + rom | name: cell_info
-      + inline
-        + cell_info | registered: yes
-          + cell | rat: lte | mcc: 228 | mnc: 3 | tac: 1234 | ci: 56789012 | pci: 101 | earfcn: 1300 | rsrp: -95 | serving: yes
-          + cell | rat: lte | pci: 77 | earfcn: 1300 | rsrp: -104
-      + sleep | milliseconds: 3000
-
+    + rom | name: motion_state
+[motion_states]    + rom | name: cell_info
+[cell_infos]
 + start location | caps: 150
-  + config | idle_timeout_s: 20 | verbose: yes
+  + config | idle_timeout_s: 20 | max_age_s: 15 | verbose: yes
     + vfs
       + dir dev
         + log
@@ -139,6 +171,7 @@ config
     + service ROM | label: location_request | + child dynamic_rom
     + service ROM | label: gnss_request     | + child dynamic_rom
     + service ROM | label: gnss_state       | + child dynamic_rom
+    + service ROM | label: motion_state     | + child dynamic_rom
     + service ROM | label: cell_position    | + child report_rom
     + any-service
       + parent
@@ -162,27 +195,40 @@ build_boot_image [build_artifacts]
 
 append qemu_args " -nographic "
 
-run_genode_until {demand none.*request of gnss_client: high.*demand high, every 1000 ms} 60
+run_genode_until {demand none.*request of gnss_client: high.*demand high, every 1000 ms.*source none} 70
 
 foreach pattern {
 	{\[init -> location\] demand high, every 1000 ms}
 	{report 'location -> gnss_request'}
 	{report 'location -> cell_info_request'}
+	{report 'location -> motion_state_request'}
+	{latitude: 47\.3709000 \| longitude: 8\.5400000 \| accuracy_m: \d+ \| source: gnss}
 	{\[init -> cellid_import\] imported 228.csv: 1 rows, 1 cells added}
 	{\[init -> cell_location\] 1 known cell}
 	{\[init -> location\] source cell}
 	{\[init -> location\] source gnss}
 	{\[init -> location\] demand low, every 5000 ms}
 	{source: cell\s+\[init -> report_rom\]\s+\+ attribution \| text: Cell tower data from OpenCellID}
+	{location \| utc: [^|]+ \| source: none}
 } {
 	if {![regexp $pattern $output]} {
 		puts "missing: $pattern"
 		exit 1 }
 }
 
+# steps without a known direction move nothing
+if {[regexp {latitude: 47\.37090*[1-9]} $output]} {
+	puts "the steps moved the aged GNSS position"
+	exit 1 }
+
 # the aged GNSS fix gives way to the cell after the tunnel's start
 if {![regexp {source cell.*source gnss.*source cell} $output]} {
 	puts "no change from the aged GNSS fix to the cell"
+	exit 1 }
+
+# the unknown cell keeps the last cell fix until it is too old
+if {![regexp {request of gnss_client: high.*demand high, every 1000 ms.*source: cell.*source none} $output]} {
+	puts "the cell fix did not stay after the unknown cell"
 	exit 1 }
 
 puts "Test succeeded"

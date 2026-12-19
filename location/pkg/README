@@ -23,6 +23,9 @@ Requirements:
 :report cell_info_request, rom cell_info: the channels of rild_modem's
   cells (pkg 'modem_stack'): asked for while there is a request
 :fs cells: the store, for the cell database /location/cells.db
+:report motion_state_request, rom motion_state: the channels of the motion
+  state of sensor_manager (pkg sensor_stack): steps, heading, stillness,
+  for the dead reckoning of a walk without a fix
 :android_binder: Android's ISensorManager for gpsd, 'sensor_stack' (install
   it before this pkg)
 :nic: the network for gnss_lto's download of the assistance file
