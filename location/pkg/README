@@ -19,6 +19,8 @@ Requirements:
 :report gnss_state, rom gnss_state: the channel of the GNSS fix and its
   satellites, read by 'location', the Settings and the app 'gnss_status'
 :report location: the channel of the position for the apps
+:report location_state: the channel of what the service uses for its
+  clients (none, cell, gnss), read by Chacheli for the status of location
 :rom location_request: the channel of the apps' requests
 :report cell_info_request, rom cell_info: the channels of rild_modem's
   cells (pkg 'modem_stack'): asked for while there is a request

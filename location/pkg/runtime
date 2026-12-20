@@ -7,6 +7,7 @@ runtime | ram: 192M | caps: 2800 | binary: init
   + report | name: gnss_state
   + rom    | label: gnss_state
   + report | name: location
+  + report | name: location_state
   + rom    | label: location_request
   + rom    | label: gnss_request
   + report | name: cell_info_request
@@ -120,6 +121,7 @@ runtime | ram: 192M | caps: 2800 | binary: init
       + service ROM    | label: cell_position     | + child report_rom
       + service ROM    | label: motion_state      | + parent | label: motion_state
       + service Report | label: location          | + parent | label: location
+      + service Report | label: location_state    | + parent | label: location_state
       + service Report | label: motion_state_request | + parent | label: motion_state_request
       + service Report | label: cell_info_request | + parent | label: cell_info_request
       + service Report | label: gnss_request      | + child report_rom

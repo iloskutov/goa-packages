@@ -36,17 +36,29 @@ The position, at the merged interval while there is a request:
 
 ! location | utc: 2026-12-19 09:18:13 | latitude: 47.3769000
 !          | longitude: 8.5417000 | accuracy_m: 6 | source: gnss
-!          | altitude_m: 410.0 | speed_mps: 1.20 | bearing_deg: 84.0
+!          | altitude_m: 410.0 | geoid_separation_m: 48.0
+!          | speed_mps: 1.20 | bearing_deg: 84.0
 
 'utc' is the time of the fix, 'source' gnss or cell, 'accuracy_m'
 the radius in m: of GNSS 5 x HDOP (at least 3 m), of cells their range or
-spread. While there is a request but no usable fix, the service says so:
+spread. 'altitude_m' is above sea level, plus 'geoid_separation_m' above
+the WGS84 ellipsoid (Android's altitude), both of GNSS only.
+While there is a request but no usable fix, the service says so:
 
 ! location | utc: 2026-12-19 09:30:02 | source: none
 
 Without a request the last report stays: an app that only needs to know
 roughly where the phone was reads it without a request ('utc' tells its
 age).
+
+What the service uses for its clients, at each change (channel
+'location_state', for the status of location in the shell and the
+Settings app):
+
+! location_state | use: gnss | clients: 2
+
+'use' is none without a live request, gnss while a client asks for
+'high', else cell.
 
 The choice of the source (fusion.h): the GNSS fix while it is fresh
 ('fresh_ms', 3000), else of the last fix of each source the one with the

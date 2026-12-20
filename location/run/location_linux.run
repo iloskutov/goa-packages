@@ -22,6 +22,9 @@
 # 5 steps north in each of the seconds 9 to 11, when the GNSS fix is no
 # longer fresh: no GNSS fix of a walk taught the heading's offset, so the
 # aged GNSS position stays, the 7 m (10 steps of 0.7 m) add to its error.
+# The channel 'location_state' follows the clients: gnss for maps (one,
+# then two clients), cell for weather alone, none, gnss for the client of
+# the GNSS.
 #
 
 assert {[have_spec linux]}
@@ -215,6 +218,11 @@ foreach pattern {
 		puts "missing: $pattern"
 		exit 1 }
 }
+
+# what the service uses for its clients (channel location_state)
+if {![regexp {use: none \| clients: 0.*use: gnss \| clients: 1.*use: gnss \| clients: 2.*use: cell \| clients: 1.*use: none \| clients: 0.*use: gnss \| clients: 1} $output]} {
+	puts "location_state did not follow the clients"
+	exit 1 }
 
 # steps without a known direction move nothing
 if {[regexp {latitude: 47\.37090*[1-9]} $output]} {

@@ -35,6 +35,12 @@ namespace Location {
 		return "none";
 	}
 
+	/* the sources a demand uses: GNSS for 'high', else the cells */
+	inline char const *use_name(Accuracy a)
+	{
+		return a == Accuracy::NONE ? "none" : a == Accuracy::HIGH ? "gnss" : "cell";
+	}
+
 	/* an unknown name asks for 'balanced', as Android's default */
 	inline Accuracy accuracy_of(char const *s)
 	{
@@ -55,6 +61,7 @@ struct Location::Demand
 	{
 		Accuracy accuracy;      /* NONE: no live request */
 		unsigned interval_ms;
+		unsigned clients;       /* with a live request */
 	};
 
 	struct Entry
@@ -104,9 +111,10 @@ struct Location::Demand
 
 	Merged merged(uint64_t now_ms) const
 	{
-		Merged m { Accuracy::NONE, 0 };
+		Merged m { Accuracy::NONE, 0, 0 };
 		for (Entry const &e : _entries) {
 			if (!_live(e, now_ms)) continue;
+			m.clients++;
 			if (e.accuracy > m.accuracy) m.accuracy = e.accuracy;
 			if (!m.interval_ms || e.interval_ms < m.interval_ms)
 				m.interval_ms = e.interval_ms;

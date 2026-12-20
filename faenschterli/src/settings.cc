@@ -6,7 +6,7 @@
  * A child of the shell's pkg, it runs with the shell. Pages as in
  * Android's Settings: the start page, Network & internet
  * (Wi-Fi and mobile data with their switches), Location (the GNSS
- * switch and whether an app uses it), Wi-Fi (the switch, the
+ * switch and what the apps use: the cells or GNSS), Wi-Fi (the switch, the
  * access points, the saved networks), Display (the screen timeout: no touch
  * and no key for that long turn the panel off and lock) and About phone. What they show comes
  * from Chacheli's ROM "settings"; a switch or a tap reports a request
@@ -459,20 +459,34 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 	{
 		if (enabled == "missing" || !enabled.valid()) return "Not available";
 		if (enabled == "no")                          return "Off";
-		Text text { "On" };
+		Text text { "On, idle" };
 		_state.node().with_optional_sub_node("gnss", [&] (Node const &g) {
-			text = g.attribute_value("active", false) ? "On, in use" : "On, idle"; });
+			Value const use = g.attribute_value("use", Value());
+			if (use == "gnss") text = "On, in use (GNSS)";
+			if (use == "cell") text = "On, in use (cells)"; });
 		return text;
 	}
 
-	/* what the receiver does: it runs only while an app requests positions */
+	/*
+	 * What the location service uses for its apps: the cells, or GNSS,
+	 * whose receiver runs only while an app asks for it
+	 */
 	Text _gnss_status(Value const &enabled) const
 	{
 		if (enabled == "missing" || !enabled.valid()) return "Not available";
 		if (enabled == "no")                          return "Off";
 		Text text { "Idle, no app needs the location" };
 		_state.node().with_optional_sub_node("gnss", [&] (Node const &g) {
-			if (!g.attribute_value("active", false)) return;
+			Value    const use     = g.attribute_value("use", Value());
+			unsigned const clients = g.attribute_value("clients", 0u);
+			if (use == "cell")
+				text = Text("Positions from the cells for ", clients,
+				            clients == 1 ? " app" : " apps");
+			if (use != "gnss") return;
+			if (!g.attribute_value("active", false)) {
+				text = "Starting GNSS";
+				return;
+			}
 			Value const fix = g.attribute_value("fix", Value("none"));
 			unsigned const used    = g.attribute_value("used",    0u);
 			unsigned const visible = g.attribute_value("visible", 0u);

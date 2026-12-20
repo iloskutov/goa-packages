@@ -43,8 +43,9 @@
  *
  * The current notifications are also listed on the launcher page, above the
  * apps (a tap opens the app), and counted by a bell in the status bar.
- * A GPS icon there shows that location is on (Chacheli's ROM "settings"),
- * dimmed while no app uses it.
+ * A GPS icon there shows that location is on (Chacheli's ROM "settings"):
+ * dimmed while no app uses it, in a ring while apps get positions from the
+ * cells, on a disc while an app asks for GNSS.
  *
  * The notification and the volume control hide themselves after a few
  * seconds, the call card when the call is no longer ringing. What is shown
@@ -280,30 +281,41 @@ struct Faenschterli::Status_bar : Lvgl_genode::Window::Ui
 
 	Title _text { };
 
-	/* location, from Chacheli's "settings": on, and in use by an app */
-	bool _gnss_on = false, _gnss_active = false;
+	/* location, from Chacheli's "settings": on, and what its clients use */
+	enum class Use { NONE, CELL, GNSS };
+
+	bool _gnss_on = false;
+	Use  _use     = Use::NONE;
 
 	void _apply_gnss()
 	{
 		if (!_gnss) return;
 		lv_obj_set_hidden(_gnss, !_gnss_on);
-		lv_obj_set_style_text_opa(_gnss, _gnss_active ? LV_OPA_COVER : LV_OPA_40, 0);
+		lv_obj_set_style_text_opa(_gnss, _use == Use::NONE ? LV_OPA_40 : LV_OPA_COVER, 0);
+		lv_obj_set_style_border_width(_gnss, _use == Use::CELL ? 2 : 0, 0);
+		lv_obj_set_style_bg_opa(_gnss, _use == Use::GNSS ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+		lv_obj_set_style_text_color(_gnss, _use == Use::GNSS ? lv_color_black()
+		                                                     : lv_color_white(), 0);
 	}
 
 	/**
-	 * Show whether location is on: the GPS icon, dimmed while no app uses it
+	 * Show whether location is on and what its clients use: the GPS icon,
+	 * dimmed without a client, in a ring for cells, on a disc for GNSS
 	 *
 	 *   settings | ...
-	 *     + gnss | enabled: yes | active: yes | fix: 3d | used: 8 | visible: 12
+	 *     + gnss | enabled: yes | use: gnss | clients: 1 | active: yes | fix: 3d | ...
 	 */
 	void gnss(Node const &settings)
 	{
 		using Value = String<16>;
-		_gnss_on = _gnss_active = false;
+		_gnss_on = false;
+		_use     = Use::NONE;
 		settings.with_optional_sub_node("gnss", [&] (Node const &g) {
 			Value const enabled = g.attribute_value("enabled", Value());
-			_gnss_on     = (enabled == "yes" || enabled == "partly");
-			_gnss_active = _gnss_on && g.attribute_value("active", false); });
+			_gnss_on = (enabled == "yes" || enabled == "partly");
+			Value const use = g.attribute_value("use", Value());
+			if (_gnss_on && use == "gnss") _use = Use::GNSS;
+			if (_gnss_on && use == "cell") _use = Use::CELL; });
 		_apply_gnss();
 	}
 
@@ -374,9 +386,14 @@ struct Faenschterli::Status_bar : Lvgl_genode::Window::Ui
 			lv_obj_set_style_bg_color(_bars[i], lv_color_white(), 0);
 		}
 
+		/* the frame of the icon: a ring or a disc, the same size in all states */
 		_gnss = lv_label_create(right);
 		lv_obj_set_style_text_font(_gnss, LV_FONT_DEFAULT, 0);
 		lv_label_set_text(_gnss, LV_SYMBOL_GPS);
+		lv_obj_set_style_pad_all(_gnss, 4, 0);
+		lv_obj_set_style_radius(_gnss, LV_RADIUS_CIRCLE, 0);
+		lv_obj_set_style_border_color(_gnss, lv_color_white(), 0);
+		lv_obj_set_style_bg_color(_gnss, lv_color_white(), 0);
 
 		_bell = lv_label_create(right);
 		lv_obj_set_style_text_font(_bell, LV_FONT_DEFAULT, 0);

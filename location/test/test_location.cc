@@ -12,6 +12,7 @@
 #include <location/fusion.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 using namespace Location;
 
@@ -32,6 +33,8 @@ static void test_demand()
 	Demand::Merged m = d.merged(3000);
 	CHECK(m.accuracy == Accuracy::HIGH);
 	CHECK(m.interval_ms == 1000);
+	CHECK(m.clients == 2);
+	CHECK(!strcmp(use_name(m.accuracy), "gnss"));
 
 	/* the repeated request of a client replaces its old one */
 	d.request("comaps", 5000, Accuracy::BALANCED, 4000);
@@ -41,7 +44,12 @@ static void test_demand()
 
 	/* comaps lapses at 64 s, weather at 62 s */
 	CHECK(d.merged(62500).interval_ms == 5000);
+	CHECK(d.merged(62500).clients == 1);
+	CHECK(!strcmp(use_name(d.merged(62500).accuracy), "cell"));
 	CHECK(d.merged(64500).accuracy == Accuracy::NONE);
+	CHECK(d.merged(64500).clients == 0);
+	CHECK(!strcmp(use_name(d.merged(64500).accuracy), "none"));
+	CHECK(!strcmp(use_name(Accuracy::LOW), "cell"));
 
 	/* too short an interval is raised */
 	d.request("game", 1, Accuracy::HIGH, 70000);

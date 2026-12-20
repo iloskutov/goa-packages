@@ -13,6 +13,14 @@
  *            | altitude_m: 410.0 | geoid_separation_m: 48.0
  *            | speed_mps: 1.20 | bearing_deg: 84.0
  *
+ * What the service uses for its clients, at each change, for the status
+ * of location (channel 'location_state'):
+ *
+ *   location_state | use: gnss | clients: 2
+ *
+ * 'use' is none without a live request, gnss for a request of 'high',
+ * else cell.
+ *
  * The service merges the live requests (demand.h) and runs the sources
  * the merged one needs: GNSS for 'high' (its request 'gnss_request' to
  * gnss_nmea), the cells of the modem for every request (the channel
@@ -78,6 +86,7 @@ struct Location::Main
 	uint64_t _now_ms() { return _timer.elapsed_ms(); }
 
 	Expanding_reporter _location     { _env, "location",          "location" };
+	Expanding_reporter _state        { _env, "location_state",    "location_state" };
 	Expanding_reporter _gnss_request { _env, "gnss_request",      "gnss_request" };
 	Expanding_reporter _cell_request { _env, "cell_info_request", "cell_info_request" };
 	Expanding_reporter _motion_request { _env, "motion_state_request", "motion_state_request" };
@@ -86,7 +95,7 @@ struct Location::Main
 	uint64_t _gnss_asked_ms = 0, _cell_asked_ms = 0, _motion_asked_ms = 0;
 	bool     _gnss_asked = false, _cell_asked = false, _motion_asked = false;
 
-	Demand::Merged _merged { Accuracy::NONE, 0 };
+	Demand::Merged _merged { Accuracy::NONE, 0, 0 };
 	Source         _source = Source::NONE;
 
 	static void _ask(Expanding_reporter &r, unsigned &seq)
@@ -168,12 +177,20 @@ struct Location::Main
 
 	Signal_handler<Main> _tick_handler { _env.ep(), *this, &Main::_handle_tick };
 
+	bool _state_reported = false;
+
 	void _update_demand(uint64_t now)
 	{
 		Demand::Merged const m = _demand.merged(now);
 		if (m.accuracy != _merged.accuracy || m.interval_ms != _merged.interval_ms)
 			log("demand ", name(m.accuracy), m.accuracy != Accuracy::NONE
 			    ? String<32>(", every ", m.interval_ms, " ms") : String<32>());
+		if (!_state_reported || use_name(m.accuracy) != use_name(_merged.accuracy)
+		 || m.clients != _merged.clients)
+			_state.generate([&] (Generator &g) {
+				g.attribute("use",     use_name(m.accuracy));
+				g.attribute("clients", m.clients); });
+		_state_reported = true;
 		_merged = m;
 		_ask_sources(now);
 	}
@@ -337,6 +354,9 @@ struct Location::Main
 
 		/* the position the cells' source reported before the start */
 		_handle_cell();
+
+		/* the state before any request */
+		_update_demand(_now_ms());
 	}
 };
 
