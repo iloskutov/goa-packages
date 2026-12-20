@@ -1,0 +1,23 @@
+--- a/src/util/perf/u_trace.c	2026-12-20 15:02:04.077666821 +0100
++++ b/src/util/perf/u_trace.c	2026-12-20 15:02:04.091418054 +0100
+@@ -96,6 +96,12 @@
+ 
+    u_trace_fini(ut);
+ 
++   /*
++    * Without futexes, the fence holds a mutex and a condition variable,
++    * which a C library may allocate on their first use (Genode)
++    */
++   util_queue_fence_destroy(&flush->fence);
++
+    free(flush);
+ }
+ 
+@@ -1095,6 +1101,7 @@
+ {
+ 
+    struct u_trace_flush *flush = calloc(1, sizeof(struct u_trace_flush));
++   util_queue_fence_init(&flush->fence);
+    flush->flush_data = flush_data;
+    flush->free_flush_data = free_data;
+    flush->frame_nr = frame_nr;
