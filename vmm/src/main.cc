@@ -17,7 +17,10 @@
 #include <libc/component.h>
 #include <base/env.h>
 #include <base/heap.h>
+#include <base/log.h>
 #include <util/reconstructible.h>
+
+#include <stdlib.h>
 
 using namespace Genode;
 
@@ -40,6 +43,14 @@ struct Main
 
 	Main(Env &env) : env(env)
 	{
+		/* environment variables of the libraries, e.g. LIBDRM26_STATS */
+		config_rom.node().for_each_sub_node("env", [&] (Node const &e) {
+			using Value = String<256>;
+			Value const key   = e.attribute_value("key",   Value());
+			Value const value = e.attribute_value("value", Value());
+			log("environment: ", key, "=", value);
+			setenv(key.string(), value.string(), 1); });
+
 		config_rom.sigh(handler);
 		update();
 	}

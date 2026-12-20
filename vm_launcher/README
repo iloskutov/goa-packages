@@ -54,6 +54,9 @@ Description:
   (channel 'location_request', accuracy 'high', every second) and passes
   each one as the NMEA sentences GGA and RMC (accuracy as 5 m x HDOP).
 
+:env: an environment variable of the VMM ('key', 'value'), e.g.
+  LIBDRM26_STATS for the counters of its GPU requests.
+
 The VMM gets all RAM of the launcher that the other children do not
 need (its Mesa and the GPU buffers of the guest come from it), so give
 the install more than the guest's RAM, for a guest with virgl some

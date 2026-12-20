@@ -303,6 +303,11 @@ struct Vm_launcher::Main : Sandbox::State_handler
 						g.attribute("name", "dev");
 						g.node("log");
 						g.node("jitterentropy", [&] { g.attribute("name", "random"); }); }); });
+				vm.for_each_sub_node("env", [&] (Node const &e) {
+					g.node("env", [&] {
+						using Value = String<256>;
+						g.attribute("key",   e.attribute_value("key",   Value()));
+						g.attribute("value", e.attribute_value("value", Value())); }); });
 				g.node("libc", [&] {
 					g.attribute("stdout", "/dev/log");
 					g.attribute("stderr", "/dev/log");
