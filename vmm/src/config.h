@@ -70,6 +70,9 @@ class Vmm::Config
 				/* gpu: 3D commands by virglrenderer */
 				bool const virgl;
 
+				/* gpu with virgl: the refresh rate of its EDID in Hz, 0: no EDID */
+				unsigned const refresh;
+
 				/* input: a multi-touch screen, not a tablet */
 				bool const touch;
 

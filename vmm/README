@@ -76,7 +76,11 @@ display has the size of the GUI window as the window manager lays it out
 (1280x800 if it does not within 2 seconds). libdrm26 finds the VMM's
 Genode environment as the exported 'genode_env'. Route the ROM
 'mesa26_gpu.lib.so' to the GPU back end ('mesa26_gpu-softpipe.lib.so' on
-Qemu). No blob resources, no context_init (virtio_gpu_virgl.h).
+Qemu). With 'refresh' (Hz), the device offers an EDID (VIRTIO_GPU_F_EDID)
+with the one mode of the display at that rate, so the guest's compositors
+and Android draw no faster; without it, the guest's driver makes up modes
+of 60 Hz. No blob resources, no context_init (virtio_gpu_virgl.h). The
+EDID has a host test: 'c++ -Isrc test/test_edid.cc && ./a.out'.
 
 A device of 'type: sound' is virtio-snd with one output stream (S16, 44.1
 or 48 kHz, mono or stereo), played into the Play sessions "left" and

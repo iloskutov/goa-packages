@@ -43,7 +43,7 @@ Description:
   only unless 'writeable: yes'.
 
 :console, net, gpu, input, sound: a virtio device of the VMM, 'gpu' with
-  'virgl', 'width' and 'height', 'input' with 'width', 'height' and
+  'virgl', 'width', 'height' and 'refresh', 'input' with 'width', 'height' and
   'touch' (a multi-touch screen). The output of the consoles and of the
   VMM's 'earlycon' goes to the LOG.
 

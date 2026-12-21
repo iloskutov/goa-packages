@@ -20,6 +20,7 @@
 #include <timer_session/connection.h>
 
 #include <virtio_gpu_virgl.h>
+#include <edid.h>
 
 /* libc, Mesa, virglrenderer */
 #include <pthread.h>
@@ -50,6 +51,7 @@ namespace {
 		UPDATE_CURSOR = 0x0300, MOVE_CURSOR,
 
 		OK_NODATA = 0x1100, OK_DISPLAY_INFO, OK_CAPSET_INFO, OK_CAPSET,
+		OK_EDID,
 
 		ERR_UNSPEC = 0x1200, ERR_OUT_OF_MEMORY, ERR_INVALID_SCANOUT_ID,
 		ERR_INVALID_RESOURCE_ID, ERR_INVALID_CONTEXT_ID, ERR_INVALID_PARAMETER,
@@ -109,6 +111,8 @@ namespace {
 	struct Box  { uint32_t x, y, z, w, h, d; };
 
 	struct Display_info { Hdr hdr; struct { Vrect r; uint32_t enabled, flags; } pmodes[16]; };
+	struct Get_edid     { Hdr hdr; uint32_t scanout, pad; };
+	struct Edid_resp    { Hdr hdr; uint32_t size, pad; uint8_t edid[1024]; };
 	struct Create_2d    { Hdr hdr; uint32_t resource_id, format, width, height; };
 	struct Unref        { Hdr hdr; uint32_t resource_id, pad; };
 	struct Set_scanout  { Hdr hdr; Vrect r; uint32_t scanout_id, resource_id; };
@@ -480,6 +484,24 @@ struct Virtio_gpu_virgl_device::Renderer
 		return 0;
 	}
 
+	/* the one mode of the display at the configured rate */
+	uint32_t _edid(Request &r)
+	{
+		Get_edid const *c = _cmd<Get_edid>(r);
+		if (!c || c->scanout != 0) return ERR_INVALID_SCANOUT_ID;
+
+		Edid::Timing const t { (unsigned)dev.area().w, (unsigned)dev.area().h,
+		                       dev.refresh_hz() };
+		if (!t.valid()) return ERR_INVALID_PARAMETER;
+
+		Edid_resp resp { };
+		resp.hdr.type = OK_EDID;
+		resp.size     = Edid::SIZE;
+		Edid::generate(resp.edid, t);
+		_respond(r, &resp, sizeof(resp));
+		return 0;
+	}
+
 	uint32_t _capset_info(Request &r)
 	{
 		Capset_info const *c = _cmd<Capset_info>(r);
@@ -756,6 +778,7 @@ struct Virtio_gpu_virgl_device::Renderer
 		Trace_duration const trace { cmd_name(hdr->type), hdr->ctx_id };
 		switch (hdr->type) {
 		case GET_DISPLAY_INFO:        err = _display_info(r);       if (!err) return true; break;
+		case GET_EDID:                err = _edid(r);               if (!err) return true; break;
 		case GET_CAPSET_INFO:         err = _capset_info(r);        if (!err) return true; break;
 		case GET_CAPSET:              err = _capset(r);             if (!err) return true; break;
 		case RESOURCE_CREATE_2D:      err = _create_2d(r);          break;
@@ -882,16 +905,18 @@ Virtio_gpu_virgl_device::Virtio_gpu_virgl_device(const char * const  name,
                                                  Env                &env,
                                                  Heap               &heap,
                                                  Gui::Connection    &gui,
-                                                 Gui::Area           display)
+                                                 Gui::Area           display,
+                                                 unsigned            refresh_hz)
 :
 	Virtio_device<Virtio_gpu_virgl_queue, 2>(name, addr, size, irq, cpu, bus,
 	                                         ram, list, GPU),
 	_env(env), _heap(heap), _ram(ram), _gui(gui),
 	_size(display.valid() ? display : Gui::Area(1, 1)),
+	_refresh_hz(refresh_hz),
 	_answered_handler(cpu, env.ep(), *this, &Virtio_gpu_virgl_device::_handle_answered)
 {
-	enum { VIRTIO_GPU_F_VIRGL = 1u << 0 };
-	_dev_feature.set(VIRTIO_GPU_F_VIRGL);
+	enum : uint32_t { VIRTIO_GPU_F_VIRGL = 1u << 0, VIRTIO_GPU_F_EDID = 1u << 1 };
+	_dev_feature.set(refresh_hz ? VIRTIO_GPU_F_VIRGL | VIRTIO_GPU_F_EDID : VIRTIO_GPU_F_VIRGL);
 
 	using Command = Gui::Session::Command;
 	auto show = [&] {

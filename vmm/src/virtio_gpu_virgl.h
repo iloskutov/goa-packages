@@ -13,7 +13,9 @@
  *
  * The scanout is read back from its resource into the GUI session's buffer
  * at RESOURCE_FLUSH (one copy). No blob resources, no context_init, no
- * cursor, no EDID.
+ * cursor. With a refresh rate, the device offers VIRTIO_GPU_F_EDID and its
+ * EDID has the one mode of the display at that rate (edid.h): the guest's
+ * compositors draw no faster.
  */
 
 /*
@@ -86,6 +88,7 @@ class Vmm::Virtio_gpu_virgl_device : public Virtio_device<Virtio_gpu_virgl_queue
 		 */
 		Gui::Area          _size;
 		size_t             _stride { 0 };   /* bytes per row of the GUI buffer */
+		unsigned const     _refresh_hz;     /* of the EDID, 0: no EDID */
 
 		/*
 		 * The GUI buffer holds two frames one above the other: the GPU
@@ -207,9 +210,12 @@ class Vmm::Virtio_gpu_virgl_device : public Virtio_device<Virtio_gpu_virgl_queue
 		                        Env                &env,
 		                        Heap               &heap,
 		                        Gui::Connection    &gui,
-		                        Gui::Area           display);
+		                        Gui::Area           display,
+		                        unsigned            refresh_hz);
 
 		~Virtio_gpu_virgl_device();
+
+		unsigned refresh_hz() const { return _refresh_hz; }
 
 		Virtio_gpu_virgl_device(Virtio_gpu_virgl_device const &) = delete;
 		Virtio_gpu_virgl_device &operator = (Virtio_gpu_virgl_device const &) = delete;
