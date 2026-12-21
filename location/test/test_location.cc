@@ -1,5 +1,5 @@
 /*
- * \brief  Host test of demand, fusion and estimate:
+ * \brief  Host test of demand, fusion, estimate and learning:
  *         c++ -I../src/include test_location.cc && ./a.out
  */
 
@@ -10,6 +10,7 @@
 #include <location/demand.h>
 #include <location/estimate.h>
 #include <location/fusion.h>
+#include <location/learning.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -356,6 +357,45 @@ static void test_estimate()
 	CHECK(!estimate(t, 0).valid);
 }
 
+static void test_learning()
+{
+	using namespace Learning;
+
+	CHECK(fix_usable(6));
+	CHECK(fix_usable(50));
+	CHECK(!fix_usable(51));
+	CHECK(!fix_usable(0));
+
+	/* the first fix is the cell, with the least range */
+	Position const a { 47.3769, 8.5417 };
+	Learned_cell c = with_fix({ }, a);
+	CHECK(c.samples == 1);
+	CHECK(near(c.mean.latitude, a.latitude, 1e-12));
+	CHECK(c.spread_m() == 0);
+	CHECK(range_m(c) == MIN_RANGE_M);
+
+	/* a second fix 1 km north: the mean between, each fix 500 m away */
+	Position const b = offset(a, 0, 1000);
+	c = with_fix(c, b);
+	CHECK(c.samples == 2);
+	CHECK(near(distance_m(c.mean, a), 500, 0.5));
+	CHECK(near(c.spread_m(), 500, 0.5));
+
+	/* a fix at the mean: the spread still covers the fixes */
+	c = with_fix(c, c.mean);
+	CHECK(c.samples == 3);
+	CHECK(c.spread_m() >= distance_m(c.mean, a) - 0.5);
+	CHECK(c.spread_m() >= distance_m(c.mean, b) - 0.5);
+
+	/* many fixes around a point: the mean converges, the spread stays */
+	Learned_cell d { };
+	for (unsigned i = 0; i < 100; i++)
+		d = with_fix(d, offset(a, (i % 2) ? 300 : -300, 0));
+	CHECK(near(distance_m(d.mean, a), 0, 5));
+	CHECK(d.spread_m() >= 295 && d.spread_m() < 310);
+	CHECK(range_m(d) == MIN_RANGE_M);
+}
+
 int main()
 {
 	test_demand();
@@ -364,6 +404,7 @@ int main()
 	test_aging();
 	test_heading_offset();
 	test_estimate();
+	test_learning();
 
 	if (failed) { printf("%u failed\n", failed); return 1; }
 	printf("all passed\n");

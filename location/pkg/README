@@ -5,7 +5,10 @@ from the channel 'location' (location_client/request.h). The pkg runs the
 GNSS of the Pixel 7 (the daemons of the former pkg 'gnss_stack'), the
 service 'location' that merges the requests and fuses the sources, and the
 source from the modem's cells ('cell_location', by the cell database
-that the pkg 'cellid' imports from the user's download of OpenCellID).
+that the pkg 'cellid' imports from the user's download of OpenCellID, and
+for the cells it lacks, by the cells learned on the phone: the serving
+cell gets each GNSS fix of 50 m or better, at most every 30 s, into
+/location/learned.db of the store, which never leaves the phone).
 
 Requirements:
 
@@ -17,14 +20,16 @@ Requirements:
   (gnss/gps.xml)
 :fs gnss_fs: the daemons' state directory (option 'gnss')
 :report gnss_state, rom gnss_state: the channel of the GNSS fix and its
-  satellites, read by 'location', the Settings and the app 'gnss_status'
+  satellites, read by 'location', 'cell_location', the Settings and the
+  app 'gnss_status'
 :report location: the channel of the position for the apps
 :report location_state: the channel of what the service uses for its
   clients (none, cell, gnss), read by Chacheli for the status of location
 :rom location_request: the channel of the apps' requests
 :report cell_info_request, rom cell_info: the channels of rild_modem's
   cells (pkg 'modem_stack'): asked for while there is a request
-:fs cells: the store, for the cell database /location/cells.db
+:fs cells: the store, writeable, for the cell database
+  /location/cells.db (read only) and the learned cells /location/learned.db
 :report motion_state_request, rom motion_state: the channels of the motion
   state of sensor_manager (pkg sensor_stack): steps, heading, stillness,
   for the dead reckoning of a walk without a fix

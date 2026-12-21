@@ -14,7 +14,7 @@ runtime | ram: 192M | caps: 2800 | binary: init
   + rom    | label: cell_info
   + report | name: motion_state_request
   + rom    | label: motion_state
-  + fs     | name: cells
+  + fs     | name: cells | writeable: yes
   + report | name: state
   + rtc
   + rm
@@ -130,7 +130,9 @@ runtime | ram: 192M | caps: 2800 | binary: init
   . the position of the modem's cells (channel cell_info of rild_modem),
   . from the cell database /location/cells.db of the store, which the pkg
   . 'cellid' imports from the user's download of OpenCellID
-  . (lf cellid import); every report from it carries its credit
+  . (lf cellid import); every report from it carries its credit. A cell
+  . it does not know comes from the cells learned on the phone with GNSS
+  . fixes (/location/learned.db), which never leave it
   + start cell_location | caps: 150 | ram: 12M
     + config | db: /store/location/cells.db
       + vfs
@@ -139,6 +141,7 @@ runtime | ram: 192M | caps: 2800 | binary: init
       + libc | stdout: /dev/log | stderr: /dev/log
     + route
       + service ROM    | label: cell_info     | + parent | label: cell_info
+      + service ROM    | label: gnss_state    | + parent | label: gnss_state
       + service File_system | label_prefix: cells -> | + parent | identity: cells
       + service Report | label: cell_position | + child report_rom
       + any-service | + parent
