@@ -34,7 +34,8 @@ Config::Virtio_device::Virtio_device(Name &name, Type type, Node const &node,
 	height(node.attribute_value("height", 0U)),
 	virgl (node.attribute_value("virgl",  false)),
 	refresh(node.attribute_value("refresh", 0U)),
-	touch (node.attribute_value("touch",  false))
+	touch (node.attribute_value("touch",  false)),
+	focus_sleep(node.attribute_value("focus_sleep", false))
 { }
 
 

@@ -185,7 +185,7 @@ Vm::Vm(Genode::Env &env, Heap &heap, Config &config)
 				                    dev.mmio_size, dev.irq, boot_cpu(),
 				                    _bus, _ram, _device_list, env,
 				                    heap, *_gui, Gui::Area(dev.width, dev.height),
-				                    dev.touch);
+				                    dev.touch, dev.focus_sleep);
 			return;
 		}
 		default:

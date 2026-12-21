@@ -242,7 +242,8 @@ struct Vm_launcher::Main : Sandbox::State_handler
 			g.node("virtio_device", [&] {
 				g.attribute("name", node.attribute_value("name", Name()));
 				g.attribute("type", type);
-				static char const * const attrs[] { "width", "height", "virgl", "refresh", "touch" };
+				static char const * const attrs[] { "width", "height", "virgl", "refresh", "touch",
+				                                     "focus_sleep" };
 				for (char const *attr : attrs)
 					if (node.has_attribute(attr))
 						g.attribute(attr, node.attribute_value(attr, Name()));

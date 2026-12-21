@@ -93,6 +93,7 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 		 * whose pointer a touch moves.
 		 */
 		bool const _touch;
+		bool const _focus_sleep;   /* KEY_SLEEP/KEY_WAKEUP on focus changes */
 
 		enum { SLOTS = 10 };
 
@@ -324,6 +325,18 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 				sync();
 			};
 
+			/*
+			 * Without the keyboard focus (another app in front, the
+			 * screen locked or off) the guest goes to sleep as at its power
+			 * key, and wakes up with the focus
+			 */
+			if (_focus_sleep && (event.focus_enter() || event.focus_leave())) {
+				Input::Keycode const k = event.focus_enter() ? Input::KEY_WAKEUP
+				                                             : Input::KEY_SLEEP;
+				key(k, true);
+				key(k, false);
+			}
+
 			event.handle_press([&] (Input::Keycode k, Genode::Codepoint) {
 				key(k, true); });
 			event.handle_release([&] (Input::Keycode k) {
@@ -456,11 +469,13 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 		                    Heap                  &heap,
 		                    Gui::Connection       &gui,
 		                    Gui::Area              area,
-		                    bool                   touch)
+		                    bool                   touch,
+		                    bool                   focus_sleep)
 		:
 			Virtio_device<Virtio_split_queue, 2>(name, addr, size, irq,
 			                                     cpu, bus, ram, list, INPUT),
 			_env(env), _heap(heap), _input(gui.input), _touch(touch),
+			_focus_sleep(focus_sleep),
 			_gui(gui), _configured(area),
 			_handler(cpu, env.ep(), *this, &Virtio_input_device::_handle_input_signal)
 		{

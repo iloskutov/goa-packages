@@ -26,7 +26,10 @@ Differences to upstream:
   of the GUI window (upstream fixed to 1920x1050); a touch moves its
   pointer, BTN_TOUCH is its left button; with 'touch: yes' it is a
   multi-touch screen (evdev protocol B, INPUT_PROP_DIRECT) of the GUI's
-  touch points;
+  touch points; with 'focus_sleep: yes' it presses KEY_SLEEP when the
+  window loses the keyboard focus (another app in front, the screen
+  locked) and KEY_WAKEUP when it gets it back, so a guest like Android
+  stops drawing while it is not seen;
 - 'cpu_first' places the vCPUs on the host CPUs from that index on
   (upstream from CPU 0);
 - 'exit_stats_s' logs every that many seconds the exits of each vCPU by

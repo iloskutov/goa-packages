@@ -76,6 +76,9 @@ class Vmm::Config
 				/* input: a multi-touch screen, not a tablet */
 				bool const touch;
 
+				/* input: KEY_SLEEP when the GUI focus leaves, KEY_WAKEUP when it enters */
+				bool const focus_sleep;
+
 				static Type type_from_node(Node const &node)
 				{
 					Config::Name const type = node.attribute_value("type", Config::Name());
