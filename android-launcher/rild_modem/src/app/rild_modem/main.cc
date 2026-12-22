@@ -41,6 +41,7 @@
 #include <rild_modem/cell_info.h>
 #include <rild_modem/epoch.h>
 #include <rild_modem/logic.h>
+#include <rild_modem/nitz.h>
 #include <rild_modem/sanitize.h>
 #include <rild_modem/scts.h>
 #include <try_connection.h>
@@ -590,6 +591,9 @@ struct Rild_modem::Main : Radio, Android_prop::Change_source,
 	Constructible<Attached_dataspace> _settings_ds   { };
 
 	Expanding_reporter _reporter { _env, "modem", "state" };
+
+	/* the time of the network in the format of set_rtc */
+	Expanding_reporter _network_time { _env, "network_time", "network_time" };
 
 	Logic _logic { *this, now_ms };
 
@@ -1627,6 +1631,38 @@ struct Rild_modem::Main : Radio, Android_prop::Change_source,
 	/* IRadioNetwork */
 
 	void networkStateChanged(RadioIndicationType) override { _logic.on_network_changed(); }
+
+	/*
+	 * The network's time (NITZ), moved on by its age when rild received it;
+	 * the time to deliver the indication is left out (milliseconds)
+	 */
+	void nitzTimeReceived(RadioIndicationType, ra::Str const &nitz,
+	                      int64_t, int64_t age_ms) override
+	{
+		Nitz::Time t { };
+		if (!Nitz::parse(nitz.string(), t)) {
+			warning("NITZ of unknown format: ", nitz.string());
+			return;
+		}
+		if (age_ms > 0)
+			Nitz::add_seconds(t, (uint64_t)(age_ms + 500) / 1000);
+
+		_network_time.generate([&] (Generator &g) {
+			g.attribute("year",   t.year);
+			g.attribute("month",  t.month);
+			g.attribute("day",    t.day);
+			g.attribute("hour",   t.hour);
+			g.attribute("minute", t.minute);
+			g.attribute("second", t.second);
+			g.attribute("zone_minutes", t.zone_quarters * 15);
+			if (t.dst_hours >= 0)
+				g.attribute("dst_hours", t.dst_hours);
+			g.attribute("source", "nitz");
+		});
+		log("network time ", t.year, "-", t.month, "-", t.day, " ",
+		    t.hour, ":", t.minute, ":", t.second, " UTC, zone ",
+		    t.zone_quarters * 15, " min (NITZ ", nitz.string(), ")");
+	}
 
 	void currentSignalStrength(RadioIndicationType, ra::network::SignalStrength const &ss) override
 	{

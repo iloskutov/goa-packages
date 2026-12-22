@@ -127,6 +127,20 @@ Every change of the power, the registration, the data context, and every
 request that timed out is logged.
 
 
+Network time
+~~~~~~~~~~~~
+
+The time the network sends (NITZ, rild's 'nitzTimeReceived', usually at the
+registration), moved on by its age, is reported as 'network_time' in the
+format of system_rtc's 'set_rtc' (UTC), with the zone and daylight saving:
+
+! network_time | year: 2026 | month: 12 | day: 22 | hour: 7 | minute: 15
+!              | second: 30 | zone_minutes: 60 | dst_hours: 0 | source: nitz
+
+A NITZ of another format is logged and dropped. The parser has a host test:
+'c++ -Isrc/include test/test_nitz.cc && ./a.out'.
+
+
 Cell info
 ~~~~~~~~~
 

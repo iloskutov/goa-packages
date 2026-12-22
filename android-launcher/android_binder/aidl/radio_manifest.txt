@@ -30,7 +30,7 @@ callback android.hardware.radio.network.IRadioNetworkResponse
 	setAllowedNetworkTypesBitmapResponse getNetworkSelectionModeResponse
 	getCellInfoListResponse setCellInfoListRateResponse
 callback android.hardware.radio.network.IRadioNetworkIndication
-	networkStateChanged currentSignalStrength cellInfoList
+	networkStateChanged currentSignalStrength cellInfoList nitzTimeReceived
 
 interface android.hardware.radio.messaging.IRadioMessaging
 	setResponseFunctions sendSms acknowledgeLastIncomingGsmSms

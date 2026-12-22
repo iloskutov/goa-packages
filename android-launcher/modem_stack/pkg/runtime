@@ -8,6 +8,7 @@ runtime | ram: 480M | caps: 5000 | binary: init
   + report | name: modem_state
   + report | name: state
   + report | name: cell_info
+  + report | name: network_time
   + rom    | name: modem_config
   + rom    | name: cell_info_request
   + rtc
@@ -68,6 +69,8 @@ runtime | ram: 480M | caps: 5000 | binary: init
   . telephony_modem: its config ROM 'modem_config', its state report
   . 'modem_state'. It reports the serving and neighbour cells on the
   . channel 'cell_info' while a client asks for them on 'cell_info_request'.
+  . The time of the network (NITZ) goes to the channel 'network_time', in
+  . the format of system_rtc's 'set_rtc'.
 
   + start files | caps: 200 | ram: 8M
     . the phone's data (/data/device of the storage) and the daemons' /data
@@ -307,6 +310,7 @@ runtime | ram: 480M | caps: 5000 | binary: init
       + service ROM | label: settings | + parent | label: rild_modem_settings
       + service ROM | label: cell_info_request | + parent | label: cell_info_request
       + service Report | label: cell_info | + parent | label: cell_info
+      + service Report | label: network_time | + parent | label: network_time
       + service Report           | + parent | label: modem_state
       + service Android_property | + child android_prop
       + any-service              | + parent

@@ -1852,6 +1852,14 @@ namespace Radio_aidl { namespace network {
 			return ::Radio_aidl::put(p, type)
 			    && ::Radio_aidl::put(p, records);
 		}
+
+		static bool encode_nitzTimeReceived(AParcel &p, ::Radio_aidl::radio::RadioIndicationType type, ::Radio_aidl::Str const &nitzTime, int64_t receivedTimeMs, int64_t ageMs)
+		{
+			return ::Radio_aidl::put(p, type)
+			    && ::Radio_aidl::put(p, nitzTime)
+			    && ::Radio_aidl::put(p, receivedTimeMs)
+			    && ::Radio_aidl::put(p, ageMs);
+		}
 	};
 
 
@@ -1863,6 +1871,7 @@ namespace Radio_aidl { namespace network {
 		virtual void networkStateChanged(::Radio_aidl::radio::RadioIndicationType /* type */) { }
 		virtual void currentSignalStrength(::Radio_aidl::radio::RadioIndicationType /* type */, ::Radio_aidl::network::SignalStrength const &/* signalStrength */) { }
 		virtual void cellInfoList(::Radio_aidl::radio::RadioIndicationType /* type */, ::Radio_aidl::Vec<::Radio_aidl::network::CellInfo, 16> const &/* records */) { }
+		virtual void nitzTimeReceived(::Radio_aidl::radio::RadioIndicationType /* type */, ::Radio_aidl::Str const &/* nitzTime */, int64_t /* receivedTimeMs */, int64_t /* ageMs */) { }
 
 		/* a known method without a decoder in the manifest */
 		virtual void unhandled(uint32_t /* code */, char const * /* method */) { }
@@ -1906,6 +1915,18 @@ namespace Radio_aidl { namespace network {
 				return true;
 			}
 			h.cellInfoList(a_type, a_records);
+			return true;
+		}
+		case IRadioNetworkIndication::nitzTimeReceived: {
+			::Radio_aidl::radio::RadioIndicationType a_type { };
+			::Radio_aidl::Str a_nitzTime { };
+			int64_t a_receivedTimeMs { };
+			int64_t a_ageMs { };
+			if (!::Radio_aidl::get(in, a_type) || !::Radio_aidl::get(in, a_nitzTime) || !::Radio_aidl::get(in, a_receivedTimeMs) || !::Radio_aidl::get(in, a_ageMs)) {
+				h.decode_error(code, "nitzTimeReceived");
+				return true;
+			}
+			h.nitzTimeReceived(a_type, a_nitzTime, a_receivedTimeMs, a_ageMs);
 			return true;
 		}
 		default: break;
