@@ -77,7 +77,8 @@ Three components, LVGL clients of the window manager 'wm':
   ! request | id: 3 | action: wifi_connect | ssid: Home | passphrase: ...
 
   Actions: wifi_on, wifi_off, wifi_connect (ssid, passphrase unless the
-  network is saved or open), wifi_disconnect, wifi_forget (ssid), data_on,
+  network is saved or open), wifi_disconnect, wifi_forget (ssid),
+  wifi_scan_on and wifi_scan_off (the Wi-Fi page shown or not), data_on,
   data_off. The text is drawn in Liberation Sans
   ('LiberationSans-Regular.ttf').
 

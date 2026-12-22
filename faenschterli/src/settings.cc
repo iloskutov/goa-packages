@@ -20,7 +20,9 @@
  * A protected access point that is not saved asks for the passphrase
  * (the text field takes the keyboard's input); a saved or open one is
  * joined with a tap. A tap on the network in use or a saved one offers to
- * disconnect from or to forget it.
+ * disconnect from or to forget it. The driver scans for access points only
+ * while the Wi-Fi page is shown and the app is in front ("wifi_scan_on",
+ * "wifi_scan_off").
  *
  * The text is drawn in Liberation Sans from the ROM
  * "LiberationSans-Regular.ttf", at sizes relative to the window's width
@@ -196,6 +198,25 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 		for (lv_obj_t *p : pages)
 			lv_obj_set_hidden(p, p != page);
 		_current = page;
+		_update_scan();
+	}
+
+	bool _front    = false;   /* the window has the keyboard focus */
+	bool _scanning = false;   /* as requested last */
+
+	void _update_scan()
+	{
+		bool const scan = _front && _current == _wifi;
+		if (scan == _scanning)
+			return;
+		_scanning = scan;
+		_send(scan ? "wifi_scan_on" : "wifi_scan_off");
+	}
+
+	static void _focus_event(lv_event_t *e)
+	{
+		_main(e)._front = (lv_event_get_code(e) == LV_EVENT_FOCUSED);
+		_main(e)._update_scan();
 	}
 
 	static void _go_home   (lv_event_t *e) { _main(e)._show(_main(e)._home); }
@@ -1078,6 +1099,9 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 
 		_show(_home);
 		_update();
+
+		lv_display_add_event_cb(&display, _focus_event, LV_EVENT_FOCUSED,   this);
+		lv_display_add_event_cb(&display, _focus_event, LV_EVENT_DEFOCUSED, this);
 	}
 
 	Lvgl_genode::Runtime _runtime;
