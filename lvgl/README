@@ -19,6 +19,9 @@ library 'lvgl.lib.so', with a small glue for Genode ('lvgl_genode.h'):
   of a mouse. A touchscreen must reach the GUI server without
   event_filter's 'touch-click', which hides the start of each touch from
   the client.
+- The keyboard focus as events of the display: LV_EVENT_FOCUSED when the
+  window gets it, LV_EVENT_DEFOCUSED when it loses it (another app in front,
+  the screen locked), for apps that rest in the background.
 - LVGL's tick and timers run on the entrypoint, driven by a timer session.
 
 A client constructs one 'Lvgl_genode::Runtime' and a 'Lvgl_genode::Window'

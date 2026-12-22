@@ -20,6 +20,10 @@
  * creates join the group if their kind takes keys (text areas, buttons);
  * the one that gets the keys is focused with 'lv_group_focus_obj'.
  *
+ * When the window gets or loses the keyboard focus (another app in front,
+ * the screen locked), its display gets the event LV_EVENT_FOCUSED or
+ * LV_EVENT_DEFOCUSED ('lv_display_add_event_cb').
+ *
  * LVGL draws into a buffer of its own; only finished areas are copied into
  * the session's buffer, so the screen never shows a half-drawn frame.
  */
@@ -182,6 +186,10 @@ class Lvgl_genode::Window : Genode::Noncopyable, private Genode::List<Window>::E
 			_env.ep(), *this, &Window::_handle_sync };
 
 		bool _input_unread = false;   /* input not yet given to LVGL */
+
+		/* keyboard focus of the window, as told by the GUI server */
+		bool _focused        = false;
+		bool _focus_reported = false;   /* the state LVGL was told last */
 
 		void _handle_mode();
 		void _handle_input();

@@ -378,6 +378,9 @@ void Lvgl_genode::Window::_handle_input()
 		if (_verbose_input)
 			log("lvgl: ", lv_tick_get(), " ms: input ", ev);
 
+		if (ev.focus_enter()) _focused = true;
+		if (ev.focus_leave()) _focused = false;
+
 		/*
 		 * Touch: the position of the finger that touched first, followed
 		 * until all fingers are lifted (other fingers are ignored); press
@@ -467,6 +470,13 @@ void Lvgl_genode::Window::_read_input()
 		return;
 
 	_input_unread = false;
+
+	if (_focus_reported != _focused) {
+		_focus_reported = _focused;
+		lv_display_send_event(_display, _focused ? LV_EVENT_FOCUSED
+		                                         : LV_EVENT_DEFOCUSED, nullptr);
+	}
+
 	lv_indev_read(_pointer);
 
 	/* bounded: LVGL skips the read while a screen animation runs */
