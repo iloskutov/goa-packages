@@ -13,8 +13,10 @@
  *
  * Values are shown as given; a missing one as a dash. Below the time of
  * the receiver, the system time (UTC as well), to compare them. While the
- * app runs, it requests positions of accuracy 'high' from the location
- * service (location_client/request.h): GNSS runs on demand.
+ * app is in front, it requests positions of accuracy 'high' from the
+ * location service (location_client/request.h): GNSS runs on demand. With
+ * another app in front or the screen locked, it neither requests positions
+ * nor draws.
  */
 
 /*
@@ -23,6 +25,7 @@
 
 #include <base/attached_rom_dataspace.h>
 #include <libc/component.h>
+#include <util/reconstructible.h>
 #include <location_client/request.h>
 
 #include <time.h>
@@ -285,8 +288,8 @@ struct Gnss_status::Main : Lvgl_genode::Window::Ui
 
 		_rom.update();
 
-		/* without a window there is nothing to update yet */
-		if (!_list)
+		/* without a window or behind another app there is nothing to update */
+		if (!_list || !_front)
 			return;
 
 		_update();
@@ -295,6 +298,27 @@ struct Gnss_status::Main : Lvgl_genode::Window::Ui
 
 	Genode::Signal_handler<Main> _gnss_handler {
 		_env.ep(), *this, &Main::_handle_gnss };
+
+	/* the window got or lost the keyboard focus */
+	void _handle_front(bool front)
+	{
+		if (front == _front)
+			return;
+
+		_front = front;
+		if (_front) {
+			_location_request.construct(_env, "gnss_status", 1000,
+			                            Location::Request::HIGH);
+			_update();
+		} else
+			_location_request.destruct();
+	}
+
+	static void _focus_event(lv_event_t *e)
+	{
+		static_cast<Main *>(lv_event_get_user_data(e))
+			->_handle_front(lv_event_get_code(e) == LV_EVENT_FOCUSED);
+	}
 
 	void create(lv_display_t &display) override
 	{
@@ -353,19 +377,22 @@ struct Gnss_status::Main : Lvgl_genode::Window::Ui
 		lv_obj_set_style_text_font(_list, table_font, 0);
 
 		_update();
+
+		lv_display_add_event_cb(&display, _focus_event, LV_EVENT_FOCUSED,   this);
+		lv_display_add_event_cb(&display, _focus_event, LV_EVENT_DEFOCUSED, this);
 	}
 
 	Lvgl_genode::Runtime _runtime;
 	Lvgl_genode::Window  _window;
 
-	/* GNSS runs while the app does */
-	Location::Request _location_request;
+	/* GNSS runs while the app is in front, told by the focus events */
+	bool _front = false;
+	Genode::Constructible<Location::Request> _location_request { };
 
 	Main(Genode::Env &env)
 	:
 		_env(env), _ttf(env, "LiberationSans-Regular.ttf"), _rom(env, "gnss_state"),
-		_runtime(env), _window(env, _runtime, *this, ""),
-		_location_request(env, "gnss_status", 1000, Location::Request::HIGH)
+		_runtime(env), _window(env, _runtime, *this, "")
 	{
 		_rom.sigh(_gnss_handler);
 

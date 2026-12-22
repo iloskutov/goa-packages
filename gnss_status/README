@@ -13,3 +13,6 @@ is the ROM 'gnss_state', e.g., the report of 'gnss_nmea' (project
 !   + satellite | system: GPS | id: 25 | elevation: 10 | azimuth: 50
 
 ROM: the font 'LiberationSans-Regular.ttf'.
+
+While it is in front, the app requests positions (location_client); behind
+another app or with the screen locked, it neither requests them nor draws.
