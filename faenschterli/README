@@ -32,6 +32,10 @@ Three components, LVGL clients of the window manager 'wm':
   the user does ("faenschterli: start phone", "front", "stop", "keyboard
   shown").
 
+  The status bar shows the battery's percentage from the ROM "battery"
+  ('battery | percent: 87 | charging: no'), green while charging, red below
+  20%, nothing while the ROM is empty.
+
   Floating above all rows, in translucent windows the shell places in the
   screen's own layer below the status bar: a notification for 5 s, when
   'notifications' (project 'telephony') lists a new one in its ROM

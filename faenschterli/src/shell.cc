@@ -253,7 +253,7 @@ struct Faenschterli::Status_bar : Lvgl_genode::Window::Ui
 {
 	lv_obj_t *_title = nullptr, *_network = nullptr, *_bars[4] { }, *_bell = nullptr,
 	         *_gnss = nullptr;
-	lv_obj_t *_clock = nullptr;
+	lv_obj_t *_clock = nullptr, *_battery = nullptr;
 
 	/* the time of the RTC, hours and minutes (UTC until a time zone is set) */
 	unsigned _hour = 0, _minute = 0;
@@ -398,11 +398,46 @@ struct Faenschterli::Status_bar : Lvgl_genode::Window::Ui
 		_bell = lv_label_create(right);
 		lv_obj_set_style_text_font(_bell, LV_FONT_DEFAULT, 0);
 
-		lv_label_set_text(lv_label_create(right), LV_SYMBOL_BATTERY_FULL);
+		_battery = lv_label_create(right);
+		lv_obj_set_style_text_font(_battery, LV_FONT_DEFAULT, 0);
 
 		_apply_network();
 		_apply_gnss();
+		_apply_battery();
 		notes(_notes);
+	}
+
+	/* the battery, from its driver ("battery"), hidden without a report */
+	int  _percent  = -1;
+	bool _charging = false;
+
+	void _apply_battery()
+	{
+		if (!_battery) return;
+		lv_obj_set_hidden(_battery, _percent < 0);
+		if (_percent < 0) return;
+		lv_label_set_text_fmt(_battery, "%d%%", _percent);
+
+		/* green while charging, red when low, else the color of the bar */
+		if (_charging)
+			lv_obj_set_style_text_color(_battery, lv_palette_main(LV_PALETTE_GREEN), 0);
+		else if (_percent < 20)
+			lv_obj_set_style_text_color(_battery, lv_palette_main(LV_PALETTE_RED), 0);
+		else
+			lv_obj_remove_local_style_prop(_battery, LV_STYLE_TEXT_COLOR, 0);
+	}
+
+	/**
+	 * Show the battery's level
+	 *
+	 *   battery | percent: 87 | charging: no | ...
+	 */
+	void battery(Node const &state)
+	{
+		_percent  = state.has_attribute("percent")
+		          ? (int)min(state.attribute_value("percent", 0u), 100u) : -1;
+		_charging = state.attribute_value("charging", false);
+		_apply_battery();
 	}
 
 	/**
@@ -967,6 +1002,7 @@ struct Faenschterli::Main : Action
 	Attached_rom_dataspace _call_state_rom    { _env, "call_state" };
 	Attached_rom_dataspace _network_rom       { _env, "network_state" };
 	Attached_rom_dataspace _settings_rom      { _env, "settings" };
+	Attached_rom_dataspace _battery_rom       { _env, "battery" };
 
 	/* the names of the numbers telephony reports */
 	Contacts::Rom _contacts { _env };
@@ -1105,6 +1141,20 @@ struct Faenschterli::Main : Action
 		}
 		_network_rom.update();
 		_status.network(_network_rom.node());
+		_runtime.run();
+	}
+
+	Signal_handler<Main> _battery_handler {
+		_env.ep(), *this, &Main::_handle_battery };
+
+	void _handle_battery()
+	{
+		if (_runtime.in_lvgl()) {
+			Signal_transmitter(_battery_handler).submit();
+			return;
+		}
+		_battery_rom.update();
+		_status.battery(_battery_rom.node());
 		_runtime.run();
 	}
 
@@ -1631,6 +1681,8 @@ struct Faenschterli::Main : Action
 		_handle_network();
 		_settings_rom     .sigh(_settings_handler);
 		_handle_settings();
+		_battery_rom      .sigh(_battery_handler);
+		_handle_battery();
 
 		/* what was there before the start is not new, but listed */
 		_notifications_rom.node().for_each_sub_node("notification", [&] (Node const &node) {

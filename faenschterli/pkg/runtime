@@ -10,6 +10,7 @@ runtime | ram: 296M | caps: 1800 | binary: init
   + rom    | label: call_state
   + rom    | label: network_state
   + rom    | label: contacts
+  + rom    | label: battery
   + report | label: apps
   + report | label: volume
   + report | label: call_action
