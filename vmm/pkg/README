@@ -5,5 +5,9 @@ of the file system's route, in MüesliOS: lf depot install ... --route
 fs:vm=default_fs_rw:/vms/<name>), with the description 'vm' and the files
 it names. See the README of the Goa project vm_launcher.
 
+The terminal 'sensors' is the stream of the phone's sensors of the pkg
+'sensor_stack' (install that before), used by a VM with '+ port sensors' in its
+description. The VM restarts with that pkg.
+
 In MüesliOS the VM is an app of the launcher ('app'), its title that of
 the install: lf depot install ... --title <t>.
