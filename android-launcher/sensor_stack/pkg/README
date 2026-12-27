@@ -24,8 +24,9 @@ Requirements:
   location service (steps, heading, stillness), every second while
   requested
 
-It provides 'android_binder': ISensorManager for the pkg 'location', so install
-it before that one.
+It provides 'android_binder': ISensorManager for the pkg 'location', and
+'terminal': the sensors as a stream for the guest of the pkg 'vmm', so install
+it before those.
 
 The board revision, which libusf reads from the device tree of the boot
 loader, is that of a Pixel 7 of stage MP 1.0 (raw files 'dt_plat_*',

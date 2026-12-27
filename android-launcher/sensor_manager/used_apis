@@ -6,3 +6,4 @@ _/api/android_prop
 _/api/android_binder
 _/api/timer_session
 _/api/report_session
+_/api/terminal_session

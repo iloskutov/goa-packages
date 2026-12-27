@@ -52,10 +52,16 @@
  * runs anyway, varied by less than 'still_std' (config, m/s^2, default
  * 0.08) in each of the last two seconds.
  *
+ * Each Terminal session is a stream of the sensors (sensor_stream.h), with
+ * the messages of vm_sensors.h, for the guest of a VMM: the client gets the
+ * list of the standard sensors, turns each on with a period of its own, and
+ * reads their events. The end of the session turns them off.
+ *
  * The event queue and the wake-lock queue are fast message queues (FMQ)
  * of libfmq in dataspaces of their own, passed as file descriptors. The
  * HAL wakes their readers by a futex on a word in the queue, which reaches
- * no other component: the queue is polled.
+ * no other component: the queue is polled, every 100 ms or at the pace of
+ * the fastest sensor of a stream, at most every 10 ms.
  */
 
 /*
@@ -70,14 +76,19 @@
 #include <libc/component.h>
 #include <root/component.h>
 #include <timer_session/connection.h>
+#include <terminal_session/terminal_session.h>
 
 #include <math.h>
 #include <stdio.h>
+#include <time.h>
 
 #include <android_binder/client.h>
 #include <android_binder/parcel.h>
 #include <android_binder/ring.h>
 #include <android_binder_session/android_binder_session.h>
+
+/* local includes */
+#include "sensor_stream.h"
 
 namespace Sensor_manager {
 
@@ -87,6 +98,8 @@ namespace Sensor_manager {
 	struct Sensor_hal;
 	struct Session_component;
 	struct Root;
+	struct Stream_session;
+	struct Stream_root;
 	struct Main;
 
 	/* the methods of ISensorManager in declaration order */
@@ -202,6 +215,15 @@ struct Sensor_manager::User : Interface
 	/* an event of an enabled sensor */
 	virtual void event(int32_t handle, uint8_t const *event) = 0;
 
+	/* the HAL's answer to 'Sensor_hal::flush', to all users */
+	virtual void flushed(int32_t handle) { (void)handle; }
+
+	/* all events of a poll were passed */
+	virtual void events_done() { }
+
+	/* the longest time between two polls that suits the user */
+	virtual uint64_t poll_us() const { return ~0ULL; }
+
 	virtual void log_state() const = 0;
 };
 
@@ -303,6 +325,9 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 		size_t  offset, size;
 		bool    active;
 		User::Rate rate;
+		vms_sensor info;                 /* for the streams */
+		uint8_t    last[EVENT_SIZE];     /* the latest event since 'active' */
+		bool       last_valid;
 	};
 
 	enum { MAX_SENSORS = 64, MAX_USERS = 16 };
@@ -320,7 +345,7 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 
 	Client_conn _hal { _env, "android.hardware.sensors.ISensors/default" };
 
-	Fmq _events     { _env, EVENT_SIZE, 128 };
+	Fmq _events     { _env, EVENT_SIZE, 512 };
 	Fmq _wake_locks { _env, 4, 128 };
 
 	Callback _callback { };
@@ -575,10 +600,34 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 	}
 
 	int32_t _accel = -1;            /* handle of the accelerometer */
+	float   _accel_last[3] { };     /* its latest event, new since the last report */
+	bool    _accel_got = false;
 	bool    _polling = false;
 
 	unsigned long _accel_events = 0;
 	unsigned      _polls = 0;
+
+	/*
+	 * The queue is polled every 100 ms, and for the streams at the pace of
+	 * their fastest sensor, at most every 10 ms. The events of one poll are
+	 * one message of a stream.
+	 */
+	enum { POLL_US = 100*1000, POLL_MIN_US = 10*1000 };
+
+	uint64_t _poll_us      = 0;
+	uint64_t _last_tick_ms = 0;   /* reports, not faster than POLL_US */
+
+	void _update_poll_period()
+	{
+		uint64_t period_us = POLL_US;
+		for (User const *u : _users)
+			if (u) period_us = min(period_us, u->poll_us());
+		period_us = max(period_us, uint64_t(POLL_MIN_US));
+
+		if (!_polling || period_us == _poll_us) return;
+		_poll_us = period_us;
+		_timer.trigger_periodic(_poll_us);
+	}
 
 	void _handle_timer() { if (_polling) _poll(); else _connect(); }
 
@@ -605,7 +654,7 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 		else            update(_accel);
 
 		_polling = true;
-		_timer.trigger_periodic(100*1000);
+		_update_poll_period();
 		_ready_handler.hal_ready();
 	}
 
@@ -678,9 +727,6 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 		uint64_t       r = _events.read_ptr();
 		uint64_t const w = _events.write_ptr();
 
-		float v[3] { };
-		bool  got = false;
-
 		for (; r < w; r += EVENT_SIZE) {
 			uint8_t const *e = _events.element(r);
 			int32_t handle = 0, type = 0;
@@ -688,7 +734,33 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 			Genode::memcpy(&type,   e + EVENT_TYPE,   4);
 
 			/* meta-data events (flush complete) carry the sensor's handle */
-			if (type == SENSOR_TYPE_META_DATA) continue;
+			if (type == SENSOR_TYPE_META_DATA) {
+				for (User *u : _users) if (u) u->flushed(handle);
+				continue;
+			}
+
+			if (Sensor *s = _sensor(handle)) {
+
+				/*
+				 * The accelerometer and the gyroscope send events of
+				 * type 33 (additional info) under their handle, whose
+				 * payload is no value of the sensor.
+				 */
+				if (type != s->type) {
+					if (!_other_types++)
+						log("skip events of type ", type, " of sensor type ", s->type);
+					continue;
+				}
+
+				if (Sensor_stream::mode(uint32_t(s->flags)) == Sensor_stream::CONTINUOUS)
+					_update_clock(e);
+
+				Genode::memcpy(s->last, e, EVENT_SIZE);
+				s->last_valid = true;
+				/* a one-shot sensor turns itself off, its users follow */
+				if (Sensor_stream::mode(uint32_t(s->flags)) == Sensor_stream::ONE_SHOT)
+					s->active = false;
+			}
 
 			User::Rate rate { };
 			for (User *u : _users)
@@ -701,24 +773,31 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 
 			if (handle != _accel || type != SENSOR_TYPE_ACCELEROMETER) continue;
 
-			Genode::memcpy(v, e + EVENT_VALUE, sizeof(v));
-			_accel_sample(v);
+			Genode::memcpy(_accel_last, e + EVENT_VALUE, sizeof(_accel_last));
+			_accel_sample(_accel_last);
 			_accel_events++;
-			got = true;
+			_accel_got = true;
 		}
 		_events.read_ptr(r);
+
+		for (User *u : _users) if (u) u->events_done();
+
+		if (_now_ms() - _last_tick_ms < POLL_US/1000 - POLL_MIN_US/2000) return;
+		_last_tick_ms = _now_ms();
 
 		_check_test_timeout();
 		_report_tests();
 		_motion_tick();
 
-		if (!got) return;
+		if (!_accel_got) return;
+		_accel_got = false;
 
-		_report_motion(v);
+		_report_motion(_accel_last);
 
 		/* the latest event every 10 s, the queues of the clients every minute */
 		if (_polls % 100 == 0)
-			log("accelerometer: x ", v[0], " y ", v[1], " z ", v[2], " m/s^2 (",
+			log("accelerometer: x ", _accel_last[0], " y ", _accel_last[1],
+			    " z ", _accel_last[2], " m/s^2 (",
 			    _accel_events, " events)");
 		if (_polls % 600 == 0)
 			for (User const *u : _users) if (u) u->log_state();
@@ -737,6 +816,19 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 			return true;
 		};
 		return AParcel_readString(p, &b, alloc) == STATUS_OK ? Text(Cstring(buf)) : Text("?");
+	}
+
+	/* the number of floats in an event of the standard types, 0: a 64-bit count */
+	static uint8_t _values(int32_t type)
+	{
+		switch (type) {
+		case 1: case 2: case 3: case 4: case 9: case 10: return 3;
+		case 11: case 20:                                return 5;
+		case 15:                                         return 4;
+		case 14: case 16: case 35:                       return 6;
+		case SENSOR_TYPE_STEP_COUNTER:                   return 0;
+		default:                                         return 1;
+		}
 	}
 
 	/*
@@ -787,9 +879,22 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 
 		AParcel_setDataPosition(p, start + size);   /* fields of later versions */
 
+		vms_sensor info { };
+		info.type         = uint32_t(type);
+		info.flags        = uint32_t(flags);
+		info.values       = _values(type);
+		info.min_delay_us = min_delay;
+		info.max_delay_us = max_delay;
+		info.max_range    = max_range;
+		info.resolution   = resolution;
+		info.power_ma     = power;
+		copy_cstring(info.name,        name.string(),      sizeof(info.name));
+		copy_cstring(info.vendor,      vendor.string(),    sizeof(info.vendor));
+		copy_cstring(info.string_type, type_name.string(), sizeof(info.string_type));
+
 		if (_sensor_n < MAX_SENSORS)
 			_sensors[_sensor_n++] = { handle, type, flags, size_t(start - 4 - list),
-			                          size_t(size) + 4, false, { 0, 0 } };
+			                          size_t(size) + 4, false, { 0, 0 }, info, { }, false };
 		else
 			warning("sensor ", Hex(handle), " beyond the table");
 	}
@@ -842,6 +947,62 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 	/* --- interface of the sessions --- */
 
 	bool known(int32_t handle) { return _sensor(handle) != nullptr; }
+
+	Sensor const *sensor(int32_t handle) const
+	{
+		for (unsigned i = 0; i < _sensor_n; i++)
+			if (_sensors[i].handle == handle) return &_sensors[i];
+		return nullptr;
+	}
+
+	bool ready() const { return _polling; }
+
+	/* the current time on the clock of the events */
+	uint64_t event_clock_ns() const {
+		return uint64_t(_monotonic_ns() + _clock_offset_ns); }
+
+	void for_each_sensor(auto const &fn) const
+	{
+		for (unsigned i = 0; i < _sensor_n; i++) fn(_sensors[i]);
+	}
+
+	unsigned _other_types = 0;
+
+	/*
+	 * The events have the time of the AoC driver's timer session, which
+	 * started at another moment than the one of this component. The
+	 * freshest event tells the difference, as none is of the future.
+	 */
+	int64_t _clock_offset_ns = 0;
+	bool    _clock_valid     = false;
+
+	static int64_t _monotonic_ns()
+	{
+		timespec ts { };
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		return int64_t(ts.tv_sec)*1000000000 + ts.tv_nsec;
+	}
+
+	void _update_clock(uint8_t const *e)
+	{
+		int64_t time = 0;
+		Genode::memcpy(&time, e + EVENT_TIMESTAMP, 8);
+		int64_t const offset = time - _monotonic_ns();
+		if (_clock_valid && offset <= _clock_offset_ns) return;
+		_clock_offset_ns = offset;
+		_clock_valid     = true;
+	}
+
+	/* the poll period follows the users */
+	void poll_period_changed() { _update_poll_period(); }
+
+	/* answered by 'User::flushed' */
+	bool flush(int32_t handle)
+	{
+		Sensor const *s = _sensor(handle);
+		return s && s->active && _call(FLUSH, [&] (AParcel *in) {
+			AParcel_writeInt32(in, handle); }, "flush");
+	}
 
 	/* bytes as the HAL wrote them, all of them int32 words */
 	static void _append(AParcel *p, uint8_t const *bytes, size_t size)
@@ -931,7 +1092,8 @@ struct Sensor_manager::Sensor_hal : Noncopyable
 				AParcel_writeInt32(in, handle);
 				AParcel_writeBool(in, want); }, "activate"))
 				return;
-			s->active = want;
+			s->active     = want;
+			s->last_valid = false;
 		}
 		log("sensor ", Hex(handle), want ? " active, period " : " inactive",
 		    want ? rate.period_ns/1000 : 0, want ? " us" : "");
@@ -1224,6 +1386,250 @@ struct Sensor_manager::Session_component
 };
 
 
+/*
+ * A stream of the sensors (sensor_stream.h) as Terminal session: the events
+ * and commands of vm_sensors.h, for the guest of a VMM
+ */
+struct Sensor_manager::Stream_session
+:
+	Rpc_object<Terminal::Session, Stream_session>, User, Sensor_stream::Source
+{
+	Stream_session(Stream_session const &) = delete;
+	Stream_session &operator = (Stream_session const &) = delete;
+
+	using Hal = Constructible<Sensor_hal>;
+
+	Hal &_hal;
+
+	Label const _label;
+
+	Attached_ram_dataspace _io;
+
+	Signal_context_capability _read_avail { };
+
+	/* the sensors that apps use: Android's standard types */
+	int32_t  _handles[Sensor_stream::MAX_SENSORS] { };
+	unsigned _count = 0;
+
+	bool _added = false;
+
+	Sensor_stream::Stream _stream { *this };
+
+	static bool _used(int32_t type)
+	{
+		return (type >= 1  && type <= 6)  || (type >= 8  && type <= 11)
+		    || (type >= 14 && type <= 20) || type == 22 || type == 25
+		    || type == 27 || type == 35;
+	}
+
+	int _index(int32_t handle) const
+	{
+		for (unsigned i = 0; i < _count; i++)
+			if (_handles[i] == handle) return int(i);
+		return -1;
+	}
+
+	Sensor_hal::Sensor const &_sensor(unsigned index) const {
+		return *_hal->sensor(_handles[index]); }
+
+	static vms_record _record(uint8_t const *e)
+	{
+		vms_record r { };
+		int8_t tag = 0;
+		Genode::memcpy(&tag, e + EVENT_TAG,   1);
+		Genode::memcpy(&r.v, e + EVENT_VALUE, sizeof(r.v));
+
+		/* Vec3: the status after x, y, z, not a value */
+		enum { STATUS_HIGH = 3 };
+		r.accuracy = STATUS_HIGH;
+		if (tag == VEC3) {
+			Genode::memcpy(&r.accuracy, e + EVENT_VALUE + 12, 1);
+			r.v.f[3] = r.v.f[4] = r.v.f[5] = 0;
+		}
+		return r;
+	}
+
+	void _submit()
+	{
+		if (_read_avail.valid() && _stream.avail())
+			Signal_transmitter(_read_avail).submit();
+	}
+
+	Stream_session(Env &env, Hal &hal, Label const &label)
+	:
+		_hal(hal), _label(label), _io(env.ram(), env.rm(), 4096)
+	{
+		log(_label, ": stream opened");
+		hal_ready();
+	}
+
+	~Stream_session()
+	{
+		/* turns the sensors off, '_stream' is empty at its own destruction */
+		_stream.close();
+		if (_added) {
+			_hal->remove(*this);
+			_hal->poll_period_changed();
+		}
+		log(_label, ": stream closed");
+	}
+
+	/* the sensors are known: at the start or later */
+	void hal_ready()
+	{
+		if (_added || !_hal.constructed() || !_hal->ready()) return;
+
+		_hal->for_each_sensor([&] (Sensor_hal::Sensor const &s) {
+			if (_used(s.type) && _count < Sensor_stream::MAX_SENSORS)
+				_handles[_count++] = s.handle; });
+		_hal->add(*this);
+		_added = true;
+		_submit();
+	}
+
+	/* Sensor_stream::Source */
+
+	bool     ready() const override { return _added; }
+	unsigned count() const override { return _count; }
+
+	vms_sensor sensor(unsigned index) const override { return _sensor(index).info; }
+
+	void rate_changed(unsigned index) override
+	{
+		_hal->update(_handles[index]);
+		_hal->poll_period_changed();
+	}
+
+	bool latest(unsigned index, vms_record &record) const override
+	{
+		Sensor_hal::Sensor const &s = _sensor(index);
+		if (!s.active || !s.last_valid) return false;
+		record = _record(s.last);
+		return true;
+	}
+
+	uint32_t _flushes = 0;   /* bit per sensor that waits for the HAL */
+
+	bool flush(unsigned index) override
+	{
+		if (!_hal->flush(_handles[index])) return false;
+		_flushes |= 1u << index;
+		return true;
+	}
+
+	uint64_t now_ns() const override { return _hal->event_clock_ns(); }
+
+	/* User */
+
+	bool rate(int32_t handle, Rate &r) const override
+	{
+		int const i = _index(handle);
+		return i >= 0 && _stream.rate(unsigned(i), r.period_ns, r.latency_ns);
+	}
+
+	void event(int32_t handle, uint8_t const *e) override
+	{
+		int const i = _index(handle);
+		if (i < 0) return;
+		int64_t timestamp = 0;
+		Genode::memcpy(&timestamp, e + EVENT_TIMESTAMP, 8);
+		_stream.event(unsigned(i), uint64_t(timestamp), _record(e));
+	}
+
+	void flushed(int32_t handle) override
+	{
+		int const i = _index(handle);
+		if (i < 0 || !(_flushes & (1u << i))) return;
+		_flushes &= ~(1u << i);
+		_stream.flushed(unsigned(i));
+	}
+
+	void events_done() override { _submit(); }
+
+	uint64_t poll_us() const override
+	{
+		uint64_t const ns = _stream.interval_ns();
+		return ns ? ns/1000 : ~0ULL;
+	}
+
+	void log_state() const override
+	{
+		unsigned n = 0;
+		Rate r { };
+		for (unsigned i = 0; i < _count; i++) if (rate(_handles[i], r)) n++;
+		log(_label, ": stream: ", n, " sensors on, ", _stream.messages(), " messages");
+	}
+
+	/* Terminal::Session */
+
+	size_t _read(size_t n) {
+		return _stream.read(_io.local_addr<void>(), min(n, _io.size())); }
+
+	size_t _write(size_t n)
+	{
+		n = min(n, _io.size());
+		_stream.write(_io.local_addr<void>(), n);
+		_submit();
+		return n;
+	}
+
+	Dataspace_capability _dataspace() { return _io.cap(); }
+
+	Size size()  override { return { }; }
+	bool avail() override { return _stream.avail(); }
+
+	void read_avail_sigh(Signal_context_capability sigh) override
+	{
+		_read_avail = sigh;
+		_submit();
+	}
+
+	void connected_sigh(Signal_context_capability sigh) override {
+		Signal_transmitter(sigh).submit(); }
+
+	void size_changed_sigh(Signal_context_capability) override { }
+
+	size_t read (void *, size_t)       override { return 0; }
+	size_t write(void const *, size_t) override { return 0; }
+};
+
+
+struct Sensor_manager::Stream_root : Root_component<Stream_session>
+{
+	Stream_root(Stream_root const &) = delete;
+	Stream_root &operator = (Stream_root const &) = delete;
+
+	Env &_env;
+
+	Constructible<Sensor_hal> &_hal;
+
+	enum { MAX_STREAMS = 4 };
+
+	Stream_session *_streams[MAX_STREAMS] { };
+
+	Create_result _create_session(char const *args) override
+	{
+		for (Stream_session *&s : _streams) {
+			if (s) continue;
+			s = new (md_alloc()) Stream_session(_env, _hal, label_from_args(args));
+			return *s;
+		}
+		return Session_error::DENIED;
+	}
+
+	void _destroy_session(Stream_session &session) override
+	{
+		for (Stream_session *&s : _streams) if (s == &session) s = nullptr;
+		Genode::destroy(md_alloc(), &session);
+	}
+
+	void hal_ready() { for (Stream_session *s : _streams) if (s) s->hal_ready(); }
+
+	Stream_root(Env &env, Allocator &md_alloc, Constructible<Sensor_hal> &hal)
+	: Root_component<Stream_session>(env.ep(), md_alloc), _env(env), _hal(hal) { }
+};
+
+
 struct Sensor_manager::Root : Root_component<Session_component>
 {
 	Env &_env;
@@ -1259,16 +1665,21 @@ struct Sensor_manager::Main : Sensor_hal::Ready_handler
 
 	Root _root { _env, _sliced_heap, _hal };
 
+	Stream_root _stream_root { _env, _sliced_heap, _hal };
+
 	Attached_rom_dataspace _config { _env, "config" };
 
 	void _announce() { _env.parent().announce(_env.ep().manage(_root)); }
 
-	void hal_ready() override { _announce(); }
+	void hal_ready() override { _announce(); _stream_root.hal_ready(); }
 
 	Main(Env &env) : _env(env)
 	{
-		if (_config.node().has_sub_node("sensor_hal"))
+		if (_config.node().has_sub_node("sensor_hal")) {
+			/* at once: a stream waits for the sensors, not its client for the session */
+			_env.parent().announce(_env.ep().manage(_stream_root));
 			_hal.construct(_env, *this);
+		}
 		else
 			_announce();
 	}

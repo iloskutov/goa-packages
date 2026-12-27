@@ -13,6 +13,7 @@ runtime | ram: 128M | caps: 1200 | binary: init
   + timer
 + provides
   + android_binder
+  + terminal
 + content
   + rom ld.lib.so
   + rom init
@@ -49,6 +50,9 @@ runtime | ram: 128M | caps: 1200 | binary: init
 
   . ISensorManager of sensor_manager, for gpsd of the pkg location
   + service Android_binder | + default-policy | + child sensor_manager
+
+  . the sensors as a stream, for the VMM's guest
+  + service Terminal | + default-policy | + child sensor_manager
 
   + default-route
     + any-service
@@ -139,7 +143,9 @@ runtime | ram: 128M | caps: 1200 | binary: init
       + any-service              | + parent
 
   + start sensor_manager | caps: 200 | ram: 8M
-    + provides | + service Android_binder
+    + provides
+      + service Android_binder
+      + service Terminal
     + config
       + sensor_hal
       + vfs
