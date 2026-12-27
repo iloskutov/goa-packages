@@ -3,8 +3,8 @@ VMM for Linux guests on base-hw (arm_v8a)
 A fork of the virtual-machine monitor of Genode's os repository
 (repos/os/src/server/vmm, at the tree's commit 4caa272a25), built with Goa,
 so that its device models can grow without changes to the main repository:
-virgl for virtio-gpu, virtio-snd, the sensors and the GNSS feed of the
-Waydroid guest. The upstream
+virgl for virtio-gpu, virtio-snd, the GNSS feed and named ports (the
+sensors) of the Waydroid guest. The upstream
 README is README.upstream, the configuration is the same.
 
 Differences to upstream:
@@ -95,6 +95,12 @@ reports the channel 'location_request' (client 'vmm', accuracy 'high',
 every second, renewed every 30 s) and passes each report of the ROM
 'location' as the NMEA sentences GGA and RMC (quality 1 for GNSS, 6 for a
 position of the cells, HDOP as the accuracy / 5 m) (virtio_gnss.h).
+
+A device of 'type: port' is a virtio console with one port that has the
+device's name (/dev/virtio-ports/<name> in a Linux guest), connected to a
+Terminal session of that label. The session exists while the guest has the
+port open, the bytes pass unchanged (virtio_terminal_port.h). Test:
+run/vmm_port_echo of the Genode repository 'muesli'.
 
 It needs the VM service of base-hw (core). Tested with the bare-metal
 guests of repos/muesli/src/test/vm_guest, run scripts repos/muesli/run/vmm_*.

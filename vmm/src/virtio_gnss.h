@@ -3,10 +3,10 @@
  * \author Ivan Loskutov
  * \date   2026-12-19
  *
- * A virtio console with the feature MULTIPORT and the one port
- * 'gnss.nmea'. While the guest has the port open, the device requests
- * positions on the channel 'location_request' and passes each report of
- * the channel 'location' to the guest as the NMEA sentences GGA and RMC.
+ * A virtio console with the port 'gnss.nmea'. While the guest has the port
+ * open, the device requests positions on the channel 'location_request' and
+ * passes each report of the channel 'location' to the guest as the NMEA
+ * sentences GGA and RMC.
  */
 
 /*
@@ -21,7 +21,7 @@
 #include <os/reporter.h>
 #include <timer_session/connection.h>
 
-#include <virtio_device.h>
+#include <virtio_port.h>
 
 /* libc includes */
 #include <stdio.h>
@@ -30,36 +30,12 @@
 namespace Vmm { class Virtio_gnss; }
 
 
-class Vmm::Virtio_gnss : public Virtio_device<Virtio_split_queue, 4>
+class Vmm::Virtio_gnss : public Virtio_port
 {
 	private:
 
-		/* queues of port 0 and of the control messages (MULTIPORT) */
-		enum Queue_id { RX, TX, CONTROL_RX, CONTROL_TX };
-
-		enum { DEVICE_ID = 0x3, FEATURE_MULTIPORT = 1 };
-
-		enum Event : uint16_t {
-			DEVICE_READY = 0, PORT_ADD = 1, PORT_READY = 3,
-			PORT_OPEN = 6, PORT_NAME = 7 };
-
-		static constexpr char const *PORT_NAME_VALUE = "gnss.nmea";
-
 		/* the service keeps a request for 60 s, renewed every 30 s */
 		enum { REQUEST_PERIOD_US = 30*1000*1000, INTERVAL_MS = 1000 };
-
-		struct Control
-		{
-			uint32_t id;
-			uint16_t event;
-			uint16_t value;
-		} __attribute__((packed));
-
-		/* control messages to the guest, sent as it posts buffers */
-		Control  _control[4] { };
-		unsigned _control_count = 0;
-
-		bool _guest_open = false;
 
 		/* the sentences of the newest fix, not yet taken by the guest */
 		char   _nmea[256] { };
@@ -73,125 +49,31 @@ class Vmm::Virtio_gnss : public Virtio_device<Virtio_split_queue, 4>
 		Cpu::Signal_handler<Virtio_gnss> _location_handler;
 		Cpu::Signal_handler<Virtio_gnss> _request_handler;
 
-		void _queue_control(uint16_t event, uint16_t value)
+		void _port_open_changed() override
 		{
-			if (_control_count == sizeof(_control)/sizeof(_control[0])) {
-				warning("gnss: control message dropped");
-				return;
-			}
-			_control[_control_count++] = { .id = 0, .event = event, .value = value };
+			_nmea_len = 0;
+			/* request at once on open, stop renewing on close */
+			Signal_transmitter(_request_handler).submit();
 		}
 
-		void _send_control()
+		size_t _to_guest(Byte_range_ptr const &data) override
 		{
-			if (!_control_count || !_queue[CONTROL_RX].constructed())
-				return;
+			if (!_nmea_len || data.num_bytes < _nmea_len) return 0;
 
-			auto write = [&] (Byte_range_ptr const &data) -> size_t
-			{
-				if (!_control_count) return 0;
-
-				Control const c = _control[0];
-				size_t const name_len = (c.event == PORT_NAME) ? strlen(PORT_NAME_VALUE) : 0;
-				if (data.num_bytes < sizeof(c) + name_len) return 0;
-
-				memcpy(data.start, &c, sizeof(c));
-				memcpy(data.start + sizeof(c), PORT_NAME_VALUE, name_len);
-
-				for (unsigned i = 1; i < _control_count; i++)
-					_control[i - 1] = _control[i];
-				_control_count--;
-
-				return sizeof(c) + name_len;
-			};
-
-			if (_queue[CONTROL_RX]->notify(write))
-				_buffer_notification();
+			memcpy(data.start, _nmea, _nmea_len);
+			size_t const n = _nmea_len;
+			_nmea_len = 0;
+			return n;
 		}
 
-		void _send_nmea()
-		{
-			if (!_nmea_len || !_guest_open || !_queue[RX].constructed())
-				return;
-
-			auto write = [&] (Byte_range_ptr const &data) -> size_t
-			{
-				if (!_nmea_len || data.num_bytes < _nmea_len) return 0;
-
-				memcpy(data.start, _nmea, _nmea_len);
-				size_t const n = _nmea_len;
-				_nmea_len = 0;
-				return n;
-			};
-
-			if (_queue[RX]->notify(write))
-				_buffer_notification();
-		}
-
-		void _handle_control(Control const &c)
-		{
-			switch (c.event) {
-			case DEVICE_READY:
-				if (c.value) _queue_control(PORT_ADD, 0);
-				break;
-			case PORT_READY:
-				if (!c.value) break;
-				_queue_control(PORT_NAME, 0);
-				_queue_control(PORT_OPEN, 1);  /* the device is connected */
-				break;
-			case PORT_OPEN:
-			{
-				bool const open = c.value;
-				if (open == _guest_open) break;
-				_guest_open = open;
-				_nmea_len   = 0;
-				/* request at once on open, stop renewing on close */
-				Signal_transmitter(_request_handler).submit();
-				break;
-			}
-			default: break;
-			}
-		}
-
-		void _notify(unsigned idx) override
-		{
-			switch (idx) {
-			case CONTROL_TX:
-			{
-				auto read = [&] (Byte_range_ptr const &data) -> size_t
-				{
-					Control c { };
-					if (data.num_bytes >= sizeof(c)) {
-						memcpy(&c, data.start, sizeof(c));
-						/* DEVICE_READY comes with the id of no port */
-						if (c.id == 0 || c.event == DEVICE_READY)
-							_handle_control(c);
-					}
-					return data.num_bytes;
-				};
-				if (_queue[CONTROL_TX]->notify(read))
-					_buffer_notification();
-				_send_control();
-				return;
-			}
-			case TX:
-			{
-				/* nothing of the guest is used */
-				auto read = [&] (Byte_range_ptr const &data) { return data.num_bytes; };
-				if (_queue[TX]->notify(read))
-					_buffer_notification();
-				return;
-			}
-			case CONTROL_RX: _send_control(); return;
-			case RX:         _send_nmea();    return;
-			}
-		}
+		/* nothing of the guest is used */
+		bool _from_guest(Byte_range_ptr const &) override { return true; }
 
 		void _handle_request()
 		{
 			Genode::Mutex::Guard guard(_mutex);
 
-			if (!_guest_open)
+			if (!_open())
 				return;
 
 			_request.generate([&] (Generator &g) {
@@ -227,7 +109,7 @@ class Vmm::Virtio_gnss : public Virtio_device<Virtio_split_queue, 4>
 			Genode::Mutex::Guard guard(_mutex);
 
 			_location.update();
-			if (!_guest_open)
+			if (!_open())
 				return;
 
 			Node const node = _location.node();
@@ -284,26 +166,8 @@ class Vmm::Virtio_gnss : public Virtio_device<Virtio_split_queue, 4>
 			_append_sentence(_nmea, sizeof(_nmea), used, body);
 
 			_nmea_len = used;
-			_send_nmea();
+			_send();
 		}
-
-		/* cols, rows, max_nr_ports, emerg_wr */
-		struct Config_area : Mmio_register
-		{
-			Register read(Address_range &range, Cpu &) override
-			{
-				switch (range.start()) {
-				case 4:  return 1; /* max_nr_ports */
-				default: return 0;
-				}
-			}
-
-			void write(Address_range &, Cpu &, Register) override { }
-
-			Config_area(Virtio_gnss &device)
-			: Mmio_register("GnssConfigArea", Mmio_register::RW, 0x100, 12,
-			                device.registers()) { }
-		} _config_area { *this };
 
 	public:
 
@@ -317,16 +181,13 @@ class Vmm::Virtio_gnss : public Virtio_device<Virtio_split_queue, 4>
 		            Virtio_device_list &list,
 		            Genode::Env        &env)
 		:
-			Virtio_device<Virtio_split_queue, 4>(name, addr, size, irq,
-			                                     cpu, bus, ram, list, DEVICE_ID),
+			Virtio_port("gnss.nmea", name, addr, size, irq, cpu, bus, ram, list),
 			_location(env, "location"),
 			_request(env, "location_request", "location_request"),
 			_timer(env),
 			_location_handler(cpu, env.ep(), *this, &Virtio_gnss::_handle_location),
 			_request_handler (cpu, env.ep(), *this, &Virtio_gnss::_handle_request)
 		{
-			_dev_feature.set(1u << FEATURE_MULTIPORT);  /* bits 0...31 selected */
-
 			_location.sigh(_location_handler);
 			_timer.sigh(_request_handler);
 		}
