@@ -125,7 +125,8 @@ struct Vm_launcher::Main : Sandbox::State_handler
 		g.node("parent-provides", [&] {
 			static char const * const services[] {
 				"ROM", "PD", "RM", "CPU", "LOG", "Timer", "VM", "File_system",
-				"Gui", "Gpu", "Nic", "Rtc", "Event", "Play", "Record", "Report" };
+				"Gui", "Gpu", "Nic", "Rtc", "Event", "Play", "Record", "Report",
+				"Terminal" };
 			for (char const *s : services)
 				g.node("service", [&] { g.attribute("name", s); }); });
 	}
@@ -257,6 +258,7 @@ struct Vm_launcher::Main : Sandbox::State_handler
 			if (node.has_type("input"))   device(node, "input");
 			if (node.has_type("sound"))   device(node, "sound");
 			if (node.has_type("gnss"))    device(node, "gnss");
+			if (node.has_type("port"))    device(node, "port");
 		});
 	}
 
@@ -324,6 +326,13 @@ struct Vm_launcher::Main : Sandbox::State_handler
 						g.node("child", [&] { g.attribute("name", Name("disk_", name)); }); }); });
 				vm.with_optional_sub_node("kernel", [&] (Node const &k) { _gen_file_route(g, k); });
 				vm.with_optional_sub_node("initrd", [&] (Node const &i) { _gen_file_route(g, i); });
+				/* a port is a Terminal session of the launcher's */
+				vm.for_each_sub_node("port", [&] (Node const &port) {
+					Name const name = port.attribute_value("name", Name());
+					g.node("service", [&] {
+						g.attribute("name", "Terminal");
+						g.attribute("label", name);
+						g.node("parent", [&] { g.attribute("label", name); }); }); });
 				/* the consoles and the VMM's 'earlycon' */
 				g.node("service", [&] {
 					g.attribute("name", "Terminal");
