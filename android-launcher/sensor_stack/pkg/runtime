@@ -2,6 +2,7 @@ runtime | ram: 128M | caps: 1200 | binary: init
 + requires
   + android_chardev | name: aoc
   + fs | name: proprietary
+  + fs | name: sensors | writeable: yes
   + report | name: motion
   + report | name: sensors
   + rom    | label: sensors_request
@@ -92,7 +93,9 @@ runtime | ram: 128M | caps: 1200 | binary: init
     . in the device tree as the boot loader writes it; the AoC's clock for
     . the pairing of the AoC's time and the AP's; no CHRE daemon: a silent
     . socket instead of retries; the binder services the sub-HAL looks up
-    . exist nowhere, answered at once as not declared
+    . exist nowhere, answered at once as not declared; the display, under
+    . which the light and proximity sensor is, as always on; the directory
+    . where the HAL keeps the biases it learned (persist.reg)
     + binary android_loader
     + provides | + service Android_binder
     + config | program: /vendor/bin/hw/android.hardware.sensors-service.multihal
@@ -111,7 +114,11 @@ runtime | ram: 128M | caps: 1200 | binary: init
       + vfs
         + dir vendor | + dir etc | + dir sensors | + rom hals.conf
         + fs | label: android -> /
-        + dir data   | + ram
+        + dir data
+          + ram
+          + dir vendor
+            + dir sensors
+              + dir registry | + fs | label: registry -> / | writeable: yes
         + dir mnt
           + ram
           + dir vendor
@@ -119,6 +126,22 @@ runtime | ram: 128M | caps: 1200 | binary: init
               + fs | label: persist -> / | writeable: no
         + dir sys
           + ram
+          + dir class
+            + dir drm
+              + dir card0
+                + dir device
+                  + dir primary-panel
+                    + inline panel_name
+                      : s6e3fc3-p10
+            + dir backlight
+              + dir panel0-backlight
+                + inline state
+                  : On: 1080x2400@60
+                + inline brightness
+                  : 1000
+                + inline local_hbm_mode
+                  : 0
+                + null als_table
           + dir firmware
             + dir devicetree
               + dir base
@@ -140,6 +163,7 @@ runtime | ram: 128M | caps: 1200 | binary: init
       + service Android_property | + child android_prop
       + service File_system      | label_suffix: android -> / | + parent | label: proprietary -> /proprietary
       + service File_system      | label_suffix: persist -> / | + parent | label: proprietary -> /device/persist
+      + service File_system      | label_suffix: registry -> / | + parent | label: sensors -> /
       + any-service              | + parent
 
   + start sensor_manager | caps: 200 | ram: 8M

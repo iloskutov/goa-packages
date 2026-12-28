@@ -16,6 +16,9 @@ Requirements:
   configuration; and the phone's own data (lf phone_data import), whose
   copy of the partition 'persist' the HAL reads at /mnt/vendor/persist,
   read-only: the sensors' calibration (persist/sensors/registry)
+:fs sensors: a directory of its own on the store, where the HAL keeps what it
+  learned of the sensors, e.g. the magnetometer's bias (install with
+  '--route fs:sensors=default_fs_rw:/sensors')
 :report motion: the channel of the system's report server
 :report sensors, rom sensors_request: the channels of the test sensors:
   sensor_manager activates them while clients request them and reports
