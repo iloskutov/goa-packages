@@ -102,6 +102,21 @@ namespace {
 	unsigned fifo_count;
 	bool     fifo_fd[MAX_FIFO_FDS];
 
+	/*
+	 * Attributes of sysfs opened but not read yet: Linux reports such a
+	 * file as changed (POLLPRI) until its first read. A program that waits
+	 * for changes gets the initial value this way.
+	 */
+	enum { MAX_SYSFS_FDS = 256 };
+	bool sysfs_unread[MAX_SYSFS_FDS];
+
+	void mark_sysfs(int fd, bool unread)
+	{
+		if (fd >= 0 && fd < MAX_SYSFS_FDS) sysfs_unread[fd] = unread;
+	}
+
+	bool sysfs_changed(int fd) { return fd < MAX_SYSFS_FDS && sysfs_unread[fd]; }
+
 	/* compare without repeated slashes: programs join "dir/" and "/name" */
 	bool same_path(char const *a, char const *b)
 	{
@@ -165,6 +180,7 @@ extern "C" {
 		else if (tracing_io())
 			Genode::log("io: open ", Genode::Cstring(path), " -> ", fd, " (VFS)");
 		if (fd >= 0 && fd < MAX_FIFO_FDS) fifo_fd[fd] = fifo_path(path);
+		mark_sysfs(fd, fd >= 0 && strncmp(path, "/sys/", 5) == 0);
 		Rt_trace::instant("open, fd: ", fd, ", path: ", Genode::Cstring(path),
 		                  ", flags: ", Genode::Hex(unsigned(flags)));
 		return fd;
@@ -176,6 +192,7 @@ extern "C" {
 	{
 		if (is_dev_fd(fd)) return dev_close(fd);
 		if (fd >= 0 && fd < MAX_FIFO_FDS) fifo_fd[fd] = false;
+		mark_sysfs(fd, false);
 		dev_forget_fd(fd);   /* out of the epoll sets, like Linux */
 		return check(close(fd));
 	}
@@ -206,6 +223,7 @@ extern "C" {
 	{
 		if (is_dev_fd(fd)) return dev_read(fd, b, n);
 		Rt_trace::begin("vfs_read, fd: ", fd, ", n: ", n);
+		mark_sysfs(fd, false);
 		ssize_t const r = vfs_read(fd, b, n);
 		Rt_trace::end("vfs_read, r: ", r, ", errno: ", r < 0 ? *errno_location() : 0);
 		return r;
@@ -252,6 +270,7 @@ extern "C" {
 	ssize_t art_pread(int fd, void *b, size_t n, off_t o)
 	{
 		if (is_dev_fd(fd)) { set_errno(29); return -1; }       /* ESPIPE */
+		mark_sysfs(fd, false);
 		ssize_t const first = pread(fd, b, n, o);
 		if (first <= 0 || size_t(first) == n || !regular_file(fd))
 			return check(first);
@@ -339,9 +358,14 @@ extern "C" {
 					if (r & 4) pfd[i].revents |= POLLHUP;
 					if (r & 8) pfd[i].revents |= POLLNVAL;
 				} else {
-					vfs_fds = true;
-					pollfd one = pfd[i];
-					if (::poll(&one, 1, 0) > 0) pfd[i].revents = one.revents;
+					/* changes of a file (POLLPRI) are not detected */
+					if ((pfd[i].events & POLLPRI) && sysfs_changed(pfd[i].fd))
+						pfd[i].revents = POLLPRI | POLLERR;
+					if (pfd[i].events != POLLPRI) {
+						vfs_fds = true;
+						pollfd one = pfd[i];
+						if (::poll(&one, 1, 0) > 0) pfd[i].revents |= one.revents;
+					}
 				}
 				if (pfd[i].revents) ready++;
 			}
