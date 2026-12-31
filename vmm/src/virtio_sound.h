@@ -5,9 +5,9 @@
  *
  * One output stream: S16, 44.1 or 48 kHz, mono or stereo, played into the
  * Play sessions "left" and "right" (for the record_play_mixer). The tx
- * buffers are played at the pace of their duration, in pieces of up to
- * 10 ms, and returned to the guest when handed to the Play sessions. No
- * jacks, no controls, one channel map (FL, FR).
+ * buffers are played at the pace of their duration, in pieces of 10 ms, and
+ * returned to the guest when handed to the Play sessions. No jacks, no
+ * controls, one channel map (FL, FR).
  *
  * The microphone is left out, not designed out: the device has all four
  * queues of the spec and a table of streams with a direction each, and the
@@ -52,7 +52,17 @@ class Vmm::Virtio_sound : public Virtio_device<Virtio_chain_queue, 4>
 			CHMAP_FL = 3, CHMAP_FR = 4,
 			MAX_CHANNELS = 2,
 			PIECE_US = 10*1000,  /* duration of one Play submission */
+			MAX_PIECE_FRAMES = 480,
 			MAX_TX_BYTES = 256*1024,  /* of a buffer, more is not played */
+			LEAD_US = 50*1000,  /* a piece may be late by this much */
+
+			/*
+			 * A longer delay is not caught up: Linux' virtio_snd takes all
+			 * buffers of a stream returned at once (4 of 23 ms with
+			 * PulseAudio) as none and never sends one again
+			 */
+			MAX_LAG_US = LEAD_US,
+			CLEAR_US = 500*1000,  /* after the end of a playback */
 		};
 
 		struct Query    { uint32_t code, start_id, count, size; };
@@ -112,6 +122,15 @@ class Vmm::Virtio_sound : public Virtio_device<Virtio_chain_queue, 4>
 		Cpu::Signal_handler<Virtio_sound> _timer_handler;
 
 		bool _timer_running { false };
+
+		/* the samples of one piece, per channel */
+		float _piece[MAX_CHANNELS][MAX_PIECE_FRAMES] { };
+
+		/* when the next piece is due, 0 at the start of a playback */
+		uint64_t _due_us { 0 };
+
+		/* when the last piece ends */
+		uint64_t _end_us { 0 };
 
 		/* config space: jacks, streams, chmaps */
 		struct Config_area : Mmio_register
@@ -339,20 +358,58 @@ class Vmm::Virtio_sound : public Virtio_device<Virtio_chain_queue, 4>
 		void _halt()
 		{
 			_timer_running = false;
-			_timer.trigger_once(0);  /* cancels a pending one-shot */
+			_due_us        = 0;
 			for (auto &p : _play)
 				if (p.constructed()) p->stop();
 			_time_window = { };
+
+			/* replaces a pending one-shot, the last pieces are to be played yet */
+			uint64_t const now_us = _timer.elapsed_us();
+			_timer.trigger_once(max(_end_us, now_us) + CLEAR_US - now_us);
 		}
 
-		/* play up to PIECE_US of the head buffer, arm the timer for its time */
+		/*
+		 * The mixer's clock wraps after 4 seconds: it would play the last
+		 * pieces again and again as long as they are there
+		 */
+		void _clear()
+		{
+			for (auto &p : _play)
+				if (p.constructed())
+					for (unsigned i = 0; i < Play::Session::Shared_buffer::NUM_SLOTS; i++)
+						p->enqueue({ }, [] (auto &) { });
+		}
+
+		/*
+		 * Move up to 'max' frames of the head buffer to '_piece' at 'at',
+		 * return the buffer to the guest when used up
+		 */
+		unsigned _gather(Tx_buffer &b, unsigned at, unsigned max)
+		{
+			unsigned const channels = b.channels;
+			unsigned const n        = min(max, b.num_frames - b.played);
+
+			for (unsigned c = 0; c < MAX_CHANNELS; c++) {
+				unsigned const src = channels == 1 ? 0 : c;
+				for (unsigned i = 0; i < n; i++)
+					_piece[c][at + i] =
+						float(b.frames[(b.played + i) * channels + src]) / 32768.0f;
+			}
+
+			b.played += n;
+			if (b.played >= b.num_frames) {
+				_tx.remove(b);
+				_complete(b);
+			}
+			return n;
+		}
+
+		/* play the next PIECE_US of the tx buffers, arm the timer for its time */
 		void _play_piece()
 		{
 			Stream const &s = _streams[0];
 
-			Tx_buffer *b = nullptr;
-			_tx.head([&] (Tx_buffer &t) { b = &t; });
-			if (!b || !s.running) {
+			if (_tx.empty() || !s.running) {
 				_halt();
 				return;
 			}
@@ -362,33 +419,69 @@ class Vmm::Virtio_sound : public Virtio_device<Virtio_chain_queue, 4>
 				_play[1].construct(_env, "right");
 			}
 
-			unsigned const piece = s.rate * PIECE_US / 1000000;
-			unsigned const n     = min(piece, b->num_frames - b->played);
-			unsigned const us    = (unsigned)((uint64_t)n * 1000000 / s.rate);
-			unsigned const first = b->played;
+			/*
+			 * All pieces have the same length, whatever the size of the guest's
+			 * buffers, silence fills up the last one
+			 */
+			unsigned const frames = s.rate / (1000*1000 / PIECE_US);
+
+			bool     completed = false;
+			unsigned n         = 0;
+			while (n < frames && !_tx.empty())
+				_tx.head([&] (Tx_buffer &b) {
+					completed |= b.num_frames - b.played <= frames - n;
+					n += _gather(b, n, frames - n); });
+
+			for (unsigned c = 0; c < MAX_CHANNELS; c++)
+				for (unsigned i = n; i < frames; i++)
+					_piece[c][i] = 0.0f;
 
 			auto samples = [&] (unsigned channel, auto &submit) {
-				for (unsigned i = 0; i < n; i++) {
-					unsigned const ch = b->channels == 1 ? 0 : channel;
-					submit(float(b->frames[(first + i) * b->channels + ch]) / 32768.0f);
-				}
-			};
+				for (unsigned i = 0; i < frames; i++)
+					submit(_piece[channel][i]); };
 
-			if (n) {
-				_time_window = _play[0]->schedule_and_enqueue(_time_window,
-					{ max(us, 1u) }, [&] (auto &submit) { samples(0, submit); });
-				_play[1]->enqueue(_time_window, [&] (auto &submit) { samples(1, submit); });
+			uint64_t const now_us = _timer.elapsed_us();
+			if (!_due_us || _due_us + MAX_LAG_US < now_us) {
+				_due_us      = now_us;
+				_time_window = { };
 			}
 
-			b->played += n;
-			if (b->played >= b->num_frames) {
-				_tx.remove(*b);
-				_complete(*b);
-				if (_queue[TX]->inject_irq())
-					_buffer_notification();
-			}
+			/*
+			 * The time windows follow each other without the mixer's estimate
+			 * of the period, which stretches the sound after a late piece. The
+			 * mixer is called for each piece nevertheless, as this wakes up
+			 * the clients that record. The first call tells the mixer's time:
+			 * the mixer adds a delay that it derives from the duration, none
+			 * for 1 us.
+			 */
+			bool const first = _time_window.start == _time_window.end;
 
-			_timer.trigger_once(max(us, 1000u));
+			Play::Time_window const scheduled =
+				_play[0]->call<Play::Session::Rpc_schedule>(
+					_time_window, Play::Duration { first ? 1u : unsigned(PIECE_US) },
+					Play::Num_samples { frames });
+
+			/* a new playback does not overlap the end of the one before */
+			if (first)
+				_end_us = max(_end_us, now_us + LEAD_US);
+
+			_time_window.start = first ? scheduled.start + unsigned(_end_us - now_us)
+			                           : _time_window.end;
+			_time_window.end   = _time_window.start + PIECE_US;
+			_end_us           += PIECE_US;
+
+			for (unsigned c = 0; c < MAX_CHANNELS; c++)
+				_play[c]->enqueue(_time_window, [&] (auto &submit) { samples(c, submit); });
+
+			if (completed && _queue[TX]->inject_irq())
+				_buffer_notification();
+
+			/*
+			 * The time counts from the start: a wakeup is always a bit late,
+			 * these delays must not add up, the sound would play too slowly
+			 */
+			_due_us += PIECE_US;
+			_timer.trigger_once(_due_us > now_us ? _due_us - now_us : 1);
 		}
 
 		void _handle_timer()
@@ -396,6 +489,8 @@ class Vmm::Virtio_sound : public Virtio_device<Virtio_chain_queue, 4>
 			Genode::Mutex::Guard guard(_mutex);
 			if (_timer_running)
 				_play_piece();
+			else
+				_clear();
 		}
 
 		void _notify(unsigned q) override

@@ -48,6 +48,9 @@ Description:
   'touch' (a multi-touch screen) and 'focus_sleep'. The output of the consoles and of the
   VMM's 'earlycon' goes to the LOG.
 
+:sound: a sound card (playback only) on the Play sessions "left" and
+  "right", for the 'record_play_mixer'.
+
 :rtc: the PL031 clock of the VMM, from the Rtc session.
 
 :gnss: a virtio console with the one port 'gnss.nmea': while the guest
