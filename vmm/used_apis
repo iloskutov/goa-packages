@@ -15,3 +15,4 @@ _/api/terminal_session
 _/api/timer_session
 _/api/mesa26
 _/api/virglrenderer
+_/api/vdec_session

@@ -1,6 +1,6 @@
 /*
  * \brief  Split queue of chains that are answered later and out of the
- *         notification, for the virgl and sound devices
+ *         notification, for the virgl, sound, and media devices
  * \author Ivan Loskutov
  * \date   2026-11-18
  */

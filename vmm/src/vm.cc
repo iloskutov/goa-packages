@@ -24,6 +24,7 @@
 #include <virtio_gpu.h>
 #include <virtio_input.h>
 #include <virtio_gnss.h>
+#include <virtio_media.h>
 #include <virtio_terminal_port.h>
 
 using Vmm::Vm;
@@ -183,6 +184,12 @@ Vm::Vm(Genode::Env &env, Heap &heap, Config &config)
 				Virtio_terminal_port(dev.name.string(), (uint64_t)dev.mmio_start,
 				                     dev.mmio_size, dev.irq, boot_cpu(),
 				                     _bus, _ram, _device_list, env);
+			return;
+		case Config::Virtio_device::MEDIA:
+			new (_heap)
+				Virtio_media(dev.name.string(), (uint64_t)dev.mmio_start,
+				             dev.mmio_size, dev.irq, boot_cpu(), _bus, _ram,
+				             _device_list, env, heap, _vm);
 			return;
 		case Config::Virtio_device::INPUT:
 		{

@@ -27,6 +27,7 @@ Description:
 ! + sound snd0
 ! + gnss gnss0
 ! + port sensors
+! + media video
 ! + rtc
 
 :vm: 'ram' of the guest (default 512M), 'cpus' (1), 'first_cpu' (0),
@@ -60,6 +61,9 @@ Description:
 
 :port: a named port of a virtio console, passed on as a Terminal session
   of the launcher with the port's name as label.
+
+:media: a video decoder (V4L2, /dev/video0 of a Linux guest) on the
+  service Vdec.
 
 :env: an environment variable of the VMM ('key', 'value'), e.g.
   LIBDRM26_STATS for the counters of its GPU requests.

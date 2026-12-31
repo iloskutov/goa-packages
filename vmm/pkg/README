@@ -9,8 +9,10 @@ The terminal 'sensors' is the stream of the phone's sensors of the pkg
 'sensor_stack' (install that before), used by a VM with '+ port sensors' in its
 description. The VM restarts with that pkg.
 
-The pkg requires the service Play for the VM's sound (in MüesliOS: option
-'audio'). Without a route for it, the pkg cannot be installed.
+The pkg requires the services Play for the VM's sound and Vdec for its video
+decoder (in MüesliOS: options 'audio' and 'vdec'), also if the VM's
+description has no such device. Without a route for each, the pkg cannot be
+installed.
 
 In MüesliOS the VM is an app of the launcher ('app'), its title that of
 the install: lf depot install ... --title <t>.

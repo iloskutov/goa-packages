@@ -126,7 +126,7 @@ struct Vm_launcher::Main : Sandbox::State_handler
 			static char const * const services[] {
 				"ROM", "PD", "RM", "CPU", "LOG", "Timer", "VM", "File_system",
 				"Gui", "Gpu", "Nic", "Rtc", "Event", "Play", "Record", "Report",
-				"Terminal" };
+				"Terminal", "Vdec" };
 			for (char const *s : services)
 				g.node("service", [&] { g.attribute("name", s); }); });
 	}
@@ -259,6 +259,7 @@ struct Vm_launcher::Main : Sandbox::State_handler
 			if (node.has_type("sound"))   device(node, "sound");
 			if (node.has_type("gnss"))    device(node, "gnss");
 			if (node.has_type("port"))    device(node, "port");
+			if (node.has_type("media"))   device(node, "media");
 		});
 	}
 

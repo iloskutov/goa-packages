@@ -102,5 +102,17 @@ Terminal session of that label. The session exists while the guest has the
 port open, the bytes pass unchanged (virtio_terminal_port.h). Test:
 run/vmm_port_echo of the Genode repository 'muesli'.
 
+A device of 'type: media' is a virtio-media device with a V4L2 stateful
+decoder (H.264, HEVC, VP8, VP9 to NV12 or NM12), /dev/video0 of a Linux
+guest. Each decoding V4L2 session has a session of the service Vdec
+(API vdec_session of repos/pixel), a refused one is EBUSY in the guest. The
+decoder reads the guest's bitstream buffers in place, the frames are copied
+into the guest's buffers. Buffers are memory of the VMM (V4L2_MEMORY_MMAP),
+mapped into the guest at 0x10000000 (512 MiB), so its RAM quota covers
+them and the frames of the decoder. No DMABUF, no change of the size within
+a stream (virtio_media.h). One such device per VM. The layout of the V4L2
+structures has a host test (test/test_v4l2.cc). Test: run/vmm_linux_video of
+the Genode repository 'pixel'.
+
 It needs the VM service of base-hw (core). Tested with the bare-metal
 guests of repos/muesli/src/test/vm_guest, run scripts repos/muesli/run/vmm_*.

@@ -4,6 +4,7 @@ runtime | ram: 1G | caps: 6000 | binary: vm_launcher
   + file_system | label: vm | writeable: yes
   + gui
   + gpu
+  + vdec
   + play
   + nic
   + rtc

@@ -37,6 +37,10 @@ namespace Vmm {
 		VIRTIO_IRQ_START  = 40,
 		VIRTIO_IRQ_COUNT  = 128,
 
+		/* buffers of the virtio-media device, mapped at runtime */
+		SHM_START         = 0x10000000,
+		SHM_SIZE          = 0x20000000,
+
 		RAM_START         = 0x40000000,
 		MINIMUM_RAM_SIZE  = 32 * 1024 * 1024,
 
