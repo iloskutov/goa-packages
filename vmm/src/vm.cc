@@ -156,7 +156,7 @@ Vm::Vm(Genode::Env &env, Heap &heap, Config &config)
 					Virtio_gpu_virgl_device(dev.name.string(), (uint64_t)dev.mmio_start,
 					                        dev.mmio_size, dev.irq, boot_cpu(),
 					                        _bus, _ram, _device_list, env, heap,
-					                        *_gui, Gui::Area(dev.width, dev.height),
+					                        _shared_buffers, *_gui, Gui::Area(dev.width, dev.height),
 					                        dev.refresh);
 				return;
 			}
@@ -189,7 +189,7 @@ Vm::Vm(Genode::Env &env, Heap &heap, Config &config)
 			new (_heap)
 				Virtio_media(dev.name.string(), (uint64_t)dev.mmio_start,
 				             dev.mmio_size, dev.irq, boot_cpu(), _bus, _ram,
-				             _device_list, env, heap, _vm);
+				             _device_list, env, heap, _vm, _shared_buffers);
 			return;
 		case Config::Virtio_device::INPUT:
 		{

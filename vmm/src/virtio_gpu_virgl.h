@@ -13,7 +13,8 @@
  *
  * The scanout is read back from its resource into the GUI session's buffer
  * at RESOURCE_FLUSH (one copy). No blob resources, no context_init, no
- * cursor. With a refresh rate, the device offers VIRTIO_GPU_F_EDID and its
+ * cursor. The guest pages of a resource are registered in 'Shared_buffers',
+ * for the devices that get the resource by its UUID. With a refresh rate, the device offers VIRTIO_GPU_F_EDID and its
  * EDID has the one mode of the display at that rate (edid.h): the guest's
  * compositors draw no faster.
  */
@@ -30,6 +31,7 @@
 #include <gui_session/connection.h>
 #include <util/fifo.h>
 
+#include <shared_buffers.h>
 #include <virtio_chain_queue.h>
 
 namespace Vmm {
@@ -80,6 +82,7 @@ class Vmm::Virtio_gpu_virgl_device : public Virtio_device<Virtio_gpu_virgl_queue
 		Env               &_env;
 		Heap              &_heap;
 		Ram               &_ram;
+		Shared_buffers    &_shared_buffers;
 		Gui::Connection   &_gui;
 		/*
 		 * The display is as large as the GUI window unless a size is
@@ -209,6 +212,7 @@ class Vmm::Virtio_gpu_virgl_device : public Virtio_device<Virtio_gpu_virgl_queue
 		                        Virtio_device_list &list,
 		                        Env                &env,
 		                        Heap               &heap,
+		                        Shared_buffers     &shared_buffers,
 		                        Gui::Connection    &gui,
 		                        Gui::Area           display,
 		                        unsigned            refresh_hz);
@@ -280,6 +284,8 @@ class Vmm::Virtio_gpu_virgl_device : public Virtio_device<Virtio_gpu_virgl_queue
 		void refresh(Gui::Rect r) { _gui.framebuffer.refresh(r); }
 
 		Ram &ram() { return _ram; }
+
+		Shared_buffers &shared_buffers() { return _shared_buffers; }
 };
 
 #endif /* _VIRTIO_GPU_VIRGL_H_ */

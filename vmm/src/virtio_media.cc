@@ -71,6 +71,50 @@ struct Virtio_media::Decoder : Connection_base
 };
 
 
+/*
+ * Writes a plane into memory of several ranges, from the start on
+ */
+struct Plane_writer
+{
+	Shared_buffers::Range const *ranges;
+
+	unsigned count;
+	size_t   off { 0 };   /* in the first range */
+
+	/* false at the end of the memory */
+	bool _advance(size_t n, auto const &fn)
+	{
+		while (n) {
+			if (!count) return false;
+
+			size_t const chunk = min(n, ranges->size - off);
+			fn(ranges->start + off, chunk);
+			n   -= chunk;
+			off += chunk;
+			if (off == ranges->size) { ranges++; count--; off = 0; }
+		}
+		return true;
+	}
+
+	bool write(char const *src, size_t n)
+	{
+		return _advance(n, [&] (char *dst, size_t chunk) {
+			memcpy(dst, src, chunk);
+			src += chunk; });
+	}
+
+	bool skip(size_t n) { return _advance(n, [] (char *, size_t) { }); }
+
+	bool write_rows(char const *src, size_t src_stride, size_t bytes, size_t stride, size_t rows)
+	{
+		for (; rows; rows--, src += src_stride)
+			if (!write(src, bytes) || !skip(stride - bytes))
+				return false;
+		return true;
+	}
+};
+
+
 /***********
  ** Frame **
  ***********/
@@ -318,7 +362,8 @@ struct Virtio_media::Session : Genode::Noncopyable
 	uint32_t reqbufs(V4l2::Requestbuffers &r)
 	{
 		Buffer_queue * const q = _queue(r.type);
-		if (!q || r.memory != V4l2::MEMORY_MMAP)
+		if (!q || (r.memory != V4l2::MEMORY_MMAP
+		           && !(q == &cap && r.memory == V4l2::MEMORY_DMABUF)))
 			return E_INVAL;
 
 		if (q->streaming) {
@@ -333,14 +378,19 @@ struct Virtio_media::Session : Genode::Noncopyable
 		_free_buffers(*q);
 
 		r.count        = min(r.count, uint32_t(q == &out ? MAX_INPUTS : MAX_BUFFERS));
-		r.capabilities = V4l2::BUF_CAP_MMAP | V4l2::BUF_CAP_ORPHANED;
+		r.capabilities = V4l2::BUF_CAP_MMAP | V4l2::BUF_CAP_ORPHANED
+		               | (q == &cap ? uint32_t(V4l2::BUF_CAP_DMABUF) : 0);
 		r.flags        = 0;
+		q->memory      = r.memory;
 
 		for (; q->count < r.count; q->count++) {
 			Buffer &b = q->buffers[q->count];
 			b.planes = _planes(*q);
 			for (unsigned i = 0; i < b.planes; i++) {
-				b.mem[i] = dev._alloc_memory(id, page_round(_plane_size(*q, i)));
+				b.size[i] = (uint32_t)page_round(_plane_size(*q, i));
+				if (q->memory != V4l2::MEMORY_MMAP)
+					continue;
+				b.mem[i] = dev._alloc_memory(id, b.size[i]);
 				if (!b.mem[i]) {
 					q->count++;   /* the plane before is to be freed too */
 					_free_buffers(*q);
@@ -368,14 +418,15 @@ struct Virtio_media::Session : Genode::Noncopyable
 		d.tv_sec    = b.tv_sec;
 		d.tv_usec   = b.tv_usec;
 		d.sequence  = b.sequence;
-		d.memory    = V4l2::MEMORY_MMAP;
+		d.memory    = q.memory;
 		d.length    = b.planes;
 
 		for (unsigned i = 0; i < b.planes; i++) {
 			planes[i] = { };
 			planes[i].bytesused  = b.bytesused[i];
-			planes[i].length     = (uint32_t)b.mem[i]->ds.size();
-			planes[i].mem_offset = b.mem[i]->offset;
+			planes[i].length     = b.size[i];
+			if (b.mem[i])
+				planes[i].mem_offset = b.mem[i]->offset;
 		}
 	}
 
@@ -405,7 +456,7 @@ struct Virtio_media::Session : Genode::Noncopyable
 		V4l2::Plane  * const planes = (V4l2::Plane *)(&d + 1);
 		Buffer_queue * const q      = _queue_of(d, payload_size);
 
-		if (!q || d.memory != V4l2::MEMORY_MMAP)
+		if (!q || d.memory != q->memory)
 			return E_INVAL;
 
 		Buffer &b = q->buffers[d.index];
@@ -419,6 +470,13 @@ struct Virtio_media::Session : Genode::Noncopyable
 			b.bytesused[0] = planes[0].bytesused ? planes[0].bytesused : (uint32_t)size;
 			b.tv_sec  = d.tv_sec;
 			b.tv_usec = d.tv_usec;
+		}
+
+		/* the UUIDs of the planes follow the planes */
+		if (q->memory == V4l2::MEMORY_DMABUF) {
+			if (payload_size < sizeof(d) + d.length*(sizeof(V4l2::Plane) + sizeof(b.uuid[0])))
+				return E_INVAL;
+			memcpy(b.uuid, planes + d.length, b.planes*sizeof(b.uuid[0]));
 		}
 
 		b.queued = true;
@@ -579,7 +637,7 @@ struct Virtio_media::Session : Genode::Noncopyable
 		fitting = true;
 		for (unsigned i = 0; i < cap.count; i++)
 			for (unsigned p = 0; p < cap.buffers[i].planes; p++)
-				if (cap.buffers[i].mem[p]->ds.size() < _plane_size(cap, p))
+				if (cap.buffers[i].size[p] < _plane_size(cap, p))
 					fitting = false;
 
 		if (source_change_event)
@@ -711,25 +769,47 @@ struct Virtio_media::Session : Genode::Noncopyable
 		}
 	}
 
-	void _copy(Frame &f, Buffer &b)
+	/* call 'fn' with the writer of a plane, false if its memory is gone */
+	bool _with_plane(Buffer &b, unsigned plane, auto const &fn)
+	{
+		if (b.mem[plane]) {
+			Shared_buffers::Range const range { b.mem[plane]->ds.local_addr<char>(),
+			                                    b.mem[plane]->ds.size() };
+			Plane_writer writer { &range, 1 };
+			return fn(writer);
+		}
+
+		bool ok = false;
+		dev._shared_buffers.with_ranges(b.uuid[plane], [&] (Shared_buffers::Range const *ranges,
+		                                                      unsigned count) {
+			Plane_writer writer { ranges, count };
+			ok = fn(writer); });
+		return ok;
+	}
+
+	bool _copy(Frame &f, Buffer &b)
 	{
 		f.invalidate();
 
 		size_t const stride = _stride();
 
-		char * const luma   = b.mem[0]->ds.local_addr<char>();
-		char * const chroma = b.planes == 2 ? b.mem[1]->ds.local_addr<char>()
-		                                    : luma + _luma_size();
+		auto write_luma = [&] (Plane_writer &w) {
+			return w.write_rows(f.luma.local_addr<char>(), format.stride0, width, stride, height); };
 
-		for (size_t y = 0; y < height; y++)
-			memcpy(luma + y*stride, f.luma.local_addr<char>() + y*format.stride0, width);
-		for (size_t y = 0; y < (height + 1)/2; y++)
-			memcpy(chroma + y*stride, f.chroma.local_addr<char>() + y*format.stride1, stride);
+		auto write_chroma = [&] (Plane_writer &w) {
+			return w.write_rows(f.chroma.local_addr<char>(), format.stride1, stride, stride,
+			                    (height + 1)/2); };
 
 		b.bytesused[0] = (uint32_t)(_luma_size() + (b.planes == 2 ? 0 : _chroma_size()));
 		b.bytesused[1] = b.planes == 2 ? (uint32_t)_chroma_size() : 0;
 		b.tv_sec  = f.tv_sec;
 		b.tv_usec = f.tv_usec;
+
+		if (b.planes == 2)
+			return _with_plane(b, 0, write_luma) && _with_plane(b, 1, write_chroma);
+
+		return _with_plane(b, 0, [&] (Plane_writer &w) {
+			return write_luma(w) && write_chroma(w); });
 	}
 
 	/* pass decoded frames to the guest, after the last one its end mark */
@@ -745,8 +825,7 @@ struct Virtio_media::Session : Genode::Noncopyable
 			if (ready.count) {
 				Frame &f = *frames[ready.head()];
 				ready.drop();
-				_copy(f, b);
-				_dequeue(cap, index, 0);
+				_dequeue(cap, index, _copy(f, b) ? 0 : uint32_t(V4l2::BUF_FLAG_ERROR));
 
 				/* the decoder needs no frames after its last one */
 				if (!eos && !flushing) _queue_frame(f);
@@ -1225,10 +1304,11 @@ Virtio_media::Virtio_media(const char * const  name,
                            Virtio_device_list &list,
                            Env                &env,
                            Heap               &heap,
-                           Vm_connection      &vm)
+                           Vm_connection      &vm,
+                           Shared_buffers     &shared_buffers)
 :
 	Virtio_device<Virtio_chain_queue, 2>(name, addr, size, irq, cpu, bus, ram, list, DEVICE_ID),
-	_env(env), _heap(heap), _vm(vm), _decoder_label(name),
+	_env(env), _heap(heap), _vm(vm), _shared_buffers(shared_buffers), _decoder_label(name),
 	_handler(cpu, env.ep(), *this, &Virtio_media::_handle)
 {
 	if (_shm.add_range(SHM_START, SHM_SIZE).failed())

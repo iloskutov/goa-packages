@@ -82,8 +82,10 @@ Genode environment as the exported 'genode_env'. Route the ROM
 Qemu). With 'refresh' (Hz), the device offers an EDID (VIRTIO_GPU_F_EDID)
 with the one mode of the display at that rate, so the guest's compositors
 and Android draw no faster; without it, the guest's driver makes up modes
-of 60 Hz. No blob resources, no context_init (virtio_gpu_virgl.h). The
-EDID has a host test: 'c++ -Isrc test/test_edid.cc && ./a.out'.
+of 60 Hz. A resource the guest exports as DMABUF has a UUID
+(VIRTIO_GPU_F_RESOURCE_UUID), by which the media device finds its guest
+pages (shared_buffers.h). No blob resources, no context_init
+(virtio_gpu_virgl.h). The EDID has a host test: 'c++ -Isrc test/test_edid.cc && ./a.out'.
 
 A device of 'type: sound' is virtio-snd with one output stream (S16, 44.1
 or 48 kHz, mono or stereo), played into the Play sessions "left" and
@@ -107,12 +109,14 @@ decoder (H.264, HEVC, VP8, VP9 to NV12 or NM12), /dev/video0 of a Linux
 guest. Each decoding V4L2 session has a session of the service Vdec
 (API vdec_session of repos/pixel), a refused one is EBUSY in the guest. The
 decoder reads the guest's bitstream buffers in place, the frames are copied
-into the guest's buffers. Buffers are memory of the VMM (V4L2_MEMORY_MMAP),
+into the guest's buffers. V4L2_MEMORY_MMAP buffers are memory of the VMM,
 mapped into the guest at 0x10000000 (512 MiB), so its RAM quota covers
-them and the frames of the decoder. No DMABUF, no change of the size within
-a stream (virtio_media.h). One such device per VM. The layout of the V4L2
-structures has a host test (test/test_v4l2.cc). Test: run/vmm_linux_video of
-the Genode repository 'pixel'.
+them and the frames of the decoder. Frames also go into the guest pages of
+resources of the gpu device (V4L2_MEMORY_DMABUF, 'virgl: yes'), as Android
+needs it. No change of the size within a stream (virtio_media.h). One such
+device per VM. The layout of the V4L2 structures has a host test
+(test/test_v4l2.cc). Test: run/vmm_linux_video of the Genode repository
+'pixel'.
 
 It needs the VM service of base-hw (core). Tested with the bare-metal
 guests of repos/muesli/src/test/vm_guest, run scripts repos/muesli/run/vmm_*.

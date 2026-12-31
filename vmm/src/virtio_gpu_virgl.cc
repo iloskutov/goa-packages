@@ -25,6 +25,7 @@
 /* libc, Mesa, virglrenderer */
 #include <pthread.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include <sys/uio.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -42,7 +43,7 @@ namespace {
 		GET_DISPLAY_INFO = 0x0100, RESOURCE_CREATE_2D, RESOURCE_UNREF,
 		SET_SCANOUT, RESOURCE_FLUSH, TRANSFER_TO_HOST_2D,
 		RESOURCE_ATTACH_BACKING, RESOURCE_DETACH_BACKING, GET_CAPSET_INFO,
-		GET_CAPSET, GET_EDID,
+		GET_CAPSET, GET_EDID, RESOURCE_ASSIGN_UUID,
 
 		CTX_CREATE = 0x0200, CTX_DESTROY, CTX_ATTACH_RESOURCE,
 		CTX_DETACH_RESOURCE, RESOURCE_CREATE_3D, TRANSFER_TO_HOST_3D,
@@ -51,7 +52,7 @@ namespace {
 		UPDATE_CURSOR = 0x0300, MOVE_CURSOR,
 
 		OK_NODATA = 0x1100, OK_DISPLAY_INFO, OK_CAPSET_INFO, OK_CAPSET,
-		OK_EDID,
+		OK_EDID, OK_RESOURCE_UUID,
 
 		ERR_UNSPEC = 0x1200, ERR_OUT_OF_MEMORY, ERR_INVALID_SCANOUT_ID,
 		ERR_INVALID_RESOURCE_ID, ERR_INVALID_CONTEXT_ID, ERR_INVALID_PARAMETER,
@@ -73,6 +74,7 @@ namespace {
 		case RESOURCE_DETACH_BACKING: return "virgl RESOURCE_DETACH_BACKING";
 		case GET_CAPSET_INFO:         return "virgl GET_CAPSET_INFO";
 		case GET_CAPSET:              return "virgl GET_CAPSET";
+		case RESOURCE_ASSIGN_UUID:    return "virgl RESOURCE_ASSIGN_UUID";
 		case CTX_CREATE:              return "virgl CTX_CREATE";
 		case CTX_DESTROY:             return "virgl CTX_DESTROY";
 		case CTX_ATTACH_RESOURCE:     return "virgl CTX_ATTACH_RESOURCE";
@@ -121,6 +123,8 @@ namespace {
 	struct Attach       { Hdr hdr; uint32_t resource_id, nr_entries; };
 	struct Mem_entry    { uint64_t addr; uint32_t length, pad; };
 	struct Detach       { Hdr hdr; uint32_t resource_id, pad; };
+	struct Assign_uuid  { Hdr hdr; uint32_t resource_id, pad; };
+	struct Uuid_resp    { Hdr hdr; Shared_buffers::Uuid uuid; };
 	struct Capset_info  { Hdr hdr; uint32_t capset_index, pad; };
 	struct Capset_info_resp { Hdr hdr; uint32_t capset_id, max_version, max_size, pad; };
 	struct Capset       { Hdr hdr; uint32_t capset_id, capset_version; };
@@ -575,6 +579,7 @@ struct Virtio_gpu_virgl_device::Renderer
 	{
 		iovec *iov = nullptr;
 		int    num = 0;
+		dev.shared_buffers().remove(resource);
 		virgl_renderer_resource_detach_iov(resource, &iov, &num);
 		free(iov);
 	}
@@ -615,7 +620,30 @@ struct Virtio_gpu_virgl_device::Renderer
 			free(iov);
 			return ERR_INVALID_RESOURCE_ID;
 		}
+
+		using Range = Shared_buffers::Range;
+		static_assert(sizeof(Range) == sizeof(iovec)
+		           && offsetof(Range, start) == offsetof(iovec, iov_base)
+		           && offsetof(Range, size)  == offsetof(iovec, iov_len));
+		dev.shared_buffers().add(c->resource_id, (Range const *)iov, c->nr_entries);
 		return 0;
+	}
+
+	/* the guest exports the resource as DMABUF */
+	uint32_t _assign_uuid(Request &r)
+	{
+		Assign_uuid const *c = _cmd<Assign_uuid>(r);
+		if (!c) return ERR_INVALID_PARAMETER;
+
+		uint32_t err = ERR_INVALID_RESOURCE_ID;
+		dev.shared_buffers().with_uuid(c->resource_id, [&] (Shared_buffers::Uuid const &uuid) {
+			Uuid_resp resp { };
+			resp.hdr.type = OK_RESOURCE_UUID;
+			resp.uuid     = uuid;
+			_respond(r, &resp, sizeof(resp));
+			err = 0;
+		});
+		return err;
 	}
 
 	uint32_t _detach_backing(Request &r)
@@ -781,6 +809,7 @@ struct Virtio_gpu_virgl_device::Renderer
 		case GET_EDID:                err = _edid(r);               if (!err) return true; break;
 		case GET_CAPSET_INFO:         err = _capset_info(r);        if (!err) return true; break;
 		case GET_CAPSET:              err = _capset(r);             if (!err) return true; break;
+		case RESOURCE_ASSIGN_UUID:    err = _assign_uuid(r);        if (!err) return true; break;
 		case RESOURCE_CREATE_2D:      err = _create_2d(r);          break;
 		case RESOURCE_CREATE_3D:      err = _create_3d(r);          break;
 		case RESOURCE_UNREF:          err = _unref(r);              break;
@@ -904,19 +933,22 @@ Virtio_gpu_virgl_device::Virtio_gpu_virgl_device(const char * const  name,
                                                  Virtio_device_list &list,
                                                  Env                &env,
                                                  Heap               &heap,
+                                                 Shared_buffers     &shared_buffers,
                                                  Gui::Connection    &gui,
                                                  Gui::Area           display,
                                                  unsigned            refresh_hz)
 :
 	Virtio_device<Virtio_gpu_virgl_queue, 2>(name, addr, size, irq, cpu, bus,
 	                                         ram, list, GPU),
-	_env(env), _heap(heap), _ram(ram), _gui(gui),
+	_env(env), _heap(heap), _ram(ram), _shared_buffers(shared_buffers), _gui(gui),
 	_size(display.valid() ? display : Gui::Area(1, 1)),
 	_refresh_hz(refresh_hz),
 	_answered_handler(cpu, env.ep(), *this, &Virtio_gpu_virgl_device::_handle_answered)
 {
-	enum : uint32_t { VIRTIO_GPU_F_VIRGL = 1u << 0, VIRTIO_GPU_F_EDID = 1u << 1 };
-	_dev_feature.set(refresh_hz ? VIRTIO_GPU_F_VIRGL | VIRTIO_GPU_F_EDID : VIRTIO_GPU_F_VIRGL);
+	enum : uint32_t { VIRTIO_GPU_F_VIRGL = 1u << 0, VIRTIO_GPU_F_EDID = 1u << 1,
+	                  VIRTIO_GPU_F_RESOURCE_UUID = 1u << 2 };
+	_dev_feature.set(VIRTIO_GPU_F_VIRGL | VIRTIO_GPU_F_RESOURCE_UUID
+	                 | (refresh_hz ? uint32_t(VIRTIO_GPU_F_EDID) : 0));
 
 	using Command = Gui::Session::Command;
 	auto show = [&] {

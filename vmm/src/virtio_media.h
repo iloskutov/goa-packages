@@ -11,7 +11,9 @@
  * decoder reads in place.
  *
  * Frames (CAPTURE): the decoder writes into frames of the VMM, which are
- * copied into the guest's buffers. So the number and the layout of the
+ * copied into the guest's buffers: memory of the VMM as for the bitstream, or
+ * resources of the GPU device (V4L2_MEMORY_DMABUF), of which the guest pages
+ * are written ('Shared_buffers'). So the number and the layout of the
  * guest's buffers are independent of the decoder, and no frame is lost while
  * the guest replaces its buffers for a new format.
  *
@@ -36,6 +38,7 @@
 
 #include <board.h>
 #include <v4l2.h>
+#include <shared_buffers.h>
 #include <virtio_chain_queue.h>
 
 namespace Vmm { class Virtio_media; }
@@ -93,8 +96,12 @@ class Vmm::Virtio_media : public Virtio_device<Virtio_chain_queue, 2>
 
 		struct Buffer
 		{
-			Memory  *mem[2] { };
-			unsigned planes { 0 };
+			Memory  *mem[2]  { };             /* V4L2_MEMORY_MMAP */
+			uint32_t size[2] { };
+			unsigned planes  { 0 };
+
+			Shared_buffers::Uuid uuid[2] { };  /* V4L2_MEMORY_DMABUF */
+
 			bool     queued { false };
 			int64_t  tv_sec { 0 }, tv_usec { 0 };
 			uint32_t bytesused[2] { };
@@ -131,6 +138,7 @@ class Vmm::Virtio_media : public Virtio_device<Virtio_chain_queue, 2>
 
 			Buffer   buffers[MAX_BUFFERS] { };
 			unsigned count     { 0 };
+			uint32_t memory    { V4l2::MEMORY_MMAP };
 			bool     streaming { false };
 			Indices  pending { };        /* queued, not handled yet */
 		};
@@ -168,6 +176,8 @@ class Vmm::Virtio_media : public Virtio_device<Virtio_chain_queue, 2>
 		Env           &_env;
 		Heap          &_heap;
 		Vm_connection &_vm;
+
+		Shared_buffers &_shared_buffers;
 
 		Session_label const _decoder_label;
 
@@ -247,7 +257,8 @@ class Vmm::Virtio_media : public Virtio_device<Virtio_chain_queue, 2>
 		             Virtio_device_list &list,
 		             Env                &env,
 		             Heap               &heap,
-		             Vm_connection      &vm);
+		             Vm_connection      &vm,
+		             Shared_buffers     &shared_buffers);
 };
 
 #endif /* _VIRTIO_MEDIA_H_ */

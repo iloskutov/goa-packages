@@ -45,7 +45,7 @@ namespace V4l2 {
 
 	enum : uint32_t { FMT_FLAG_COMPRESSED = 1, FRMSIZE_STEPWISE = 3 };
 
-	enum : uint32_t { BUF_CAP_MMAP = 1, BUF_CAP_ORPHANED = 0x10 };
+	enum : uint32_t { BUF_CAP_MMAP = 1, BUF_CAP_DMABUF = 4, BUF_CAP_ORPHANED = 0x10 };
 
 	enum : uint32_t {
 		BUF_FLAG_QUEUED = 0x2, BUF_FLAG_ERROR = 0x40, BUF_FLAG_TIMESTAMP_COPY = 0x4000,
