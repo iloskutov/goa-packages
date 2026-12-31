@@ -761,11 +761,83 @@ struct Virtio_gpu_virgl_device::Renderer
 		return 0;
 	}
 
+	/*
+	 * The guest pages of an upload in one piece. For scattered pages,
+	 * virglrenderer allocates a copy at each upload, and each of its pages
+	 * costs a page fault: 12 ms for a plane of a 1080p frame. This buffer
+	 * stays.
+	 */
+	enum { MAX_UPLOAD = 32*1024*1024 };
+
+	char  *upload      { nullptr };
+	size_t upload_size { 0 };
+
+	/* false if virglrenderer has to do it */
+	bool _gather(Transfer_3d const &c, iovec &iov)
+	{
+		virgl_renderer_resource_info info { };
+		if (c.level || c.box.d != 1 || c.box.h < 2 /* also buffers */
+		 || virgl_renderer_resource_get_info((int)c.resource_id, &info))
+			return false;
+
+		/* it copies these in any case */
+		enum { Y_0_TOP = 1 };
+		if ((info.flags & Y_0_TOP)
+		 || info.virgl_format == VIRGL_FORMAT_B8G8R8X8_UNORM
+		 || info.virgl_format == VIRGL_FORMAT_B8G8R8A8_UNORM)
+			return false;
+
+		uint64_t const stride = c.stride ? c.stride : info.stride;
+		uint64_t const wanted = stride*c.box.h;
+		if (wanted > MAX_UPLOAD)
+			return false;
+
+		bool ok = false;
+		dev.shared_buffers().with_own_ranges(c.resource_id,
+			[&] (Shared_buffers::Range const *ranges, unsigned count) {
+
+			uint64_t total = 0;
+			for (unsigned i = 0; i < count; i++) total += ranges[i].size;
+
+			if (count < 2 || !wanted || c.offset >= total)
+				return;
+
+			size_t const size = (size_t)min(wanted, total - c.offset);
+			if (size > upload_size) {
+				free(upload);
+				upload      = (char *)malloc(size);
+				upload_size = upload ? size : 0;
+			}
+			if (!upload)
+				return;
+
+			uint64_t skip = c.offset;
+			size_t   done = 0;
+			for (unsigned i = 0; i < count && done < size; i++) {
+				if (skip >= ranges[i].size) { skip -= ranges[i].size; continue; }
+				size_t const n = min(size - done, ranges[i].size - (size_t)skip);
+				::memcpy(upload + done, ranges[i].start + skip, n);
+				done += n;
+				skip  = 0;
+			}
+			iov = { upload, size };
+			ok  = true;
+		});
+		return ok;
+	}
+
 	uint32_t _transfer_3d(Request &r, bool to_host)
 	{
 		Transfer_3d const *c = _cmd<Transfer_3d>(r);
 		if (!c) return ERR_INVALID_PARAMETER;
 		virgl_box box { c->box.x, c->box.y, c->box.z, c->box.w, c->box.h, c->box.d };
+
+		iovec iov { };
+		if (to_host && _gather(*c, iov))
+			return virgl_renderer_transfer_write_iov(c->resource_id, c->hdr.ctx_id, (int)c->level,
+			                                         c->stride, c->layer_stride, &box, 0, &iov, 1)
+			     ? (uint32_t)ERR_INVALID_PARAMETER : 0u;
+
 		int const err = to_host
 			? virgl_renderer_transfer_write_iov(c->resource_id, c->hdr.ctx_id, (int)c->level,
 			                                    c->stride, c->layer_stride, &box,

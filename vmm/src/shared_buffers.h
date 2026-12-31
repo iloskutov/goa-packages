@@ -91,6 +91,12 @@ class Vmm::Shared_buffers
 			if (Buffer const * const b = _find(id)) fn(b->uuid);
 		}
 
+		/* the same by ID, for the thread that calls 'add' and 'remove' */
+		void with_own_ranges(Genode::uint32_t id, auto const &fn)
+		{
+			if (Buffer const * const b = _find(id)) fn(b->ranges, b->count);
+		}
+
 		/* call 'fn' with the ranges, the buffer stays while it runs */
 		void with_ranges(Uuid const &uuid, auto const &fn)
 		{
