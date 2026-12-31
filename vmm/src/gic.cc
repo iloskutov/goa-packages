@@ -148,12 +148,14 @@ void Gic::Irq::end()
 
 	/*
 	 * Asserted again while active: an SGI stays pending, its sender waits
-	 * for it ('activate'). Any other interrupt ends here: the timer's
-	 * level is not modelled, keeping it pending repeats a timer interrupt
-	 * without end.
+	 * for it ('activate'). So does the interrupt of a virtio device that
+	 * the guest did not acknowledge: Linux ends one at once that another
+	 * vCPU still handles, its virtio completion got lost. Any other
+	 * interrupt ends here: the timer's level is not modelled, keeping it
+	 * pending repeats a timer interrupt without end.
 	 */
 	case ACTIVE_PENDING:
-		if (_type == SGI) {
+		if (_type == SGI || _repeat) {
 			_state = PENDING;
 			return;
 		}

@@ -368,7 +368,7 @@ class Vmm::Virtio_device : public Vmm::Mmio_device, private Virtio_device_base
 		void _deassert_irq(uint64_t irq)
 		{
 			_irq_status.set(_irq_status.value() & ~irq);
-			_irq.deassert();
+			if (!_irq_status.value()) _irq.deassert();
 		}
 
 		void _buffer_notification()
@@ -458,6 +458,8 @@ class Vmm::Virtio_device : public Vmm::Mmio_device, private Virtio_device_base
 			_irq(cpu.gic().irq(irq)),
 			_ram(ram)
 		{
+			_irq.repeat_until_deassert();
+
 			/* set device id from specific, derived device */
 			_dev_id.set(dev_id);
 

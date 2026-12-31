@@ -85,6 +85,12 @@ class Vmm::Gic : public Vmm::Mmio_device
 				void target(Genode::uint8_t t);
 				void handler(Irq_handler &handler);
 
+				/*
+				 * The device deasserts the interrupt once the guest
+				 * acknowledged it, until then it comes again
+				 */
+				void repeat_until_deassert() { _repeat = true; }
+
 			private:
 
 				Irq(Irq const &);
@@ -99,6 +105,7 @@ class Vmm::Gic : public Vmm::Mmio_device
 				Genode::uint8_t _target  { 0 };
 				List           &_pending_list;
 				Irq_handler    *_handler { nullptr };
+				bool            _repeat  { false };
 		};
 
 		struct Irq_reg: Mmio_register

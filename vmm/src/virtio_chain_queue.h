@@ -33,7 +33,9 @@ class Vmm::Virtio_chain_queue : public Virtio_split_queue
 		void for_each_new(auto const &fn)
 		{
 			memory_barrier();
-			for (Ring_index avail = _avail.current(); _cur_idx != avail; _cur_idx.inc())
+			Ring_index const avail = _avail.current();
+			memory_barrier();  /* no entry is read before the index */
+			for (; _cur_idx != avail; _cur_idx.inc())
 				fn(_avail.get(_cur_idx));
 		}
 
@@ -55,6 +57,7 @@ class Vmm::Virtio_chain_queue : public Virtio_split_queue
 		{
 			_used.add(_used_idx, head, written);
 			_used_idx.inc();
+			memory_barrier();  /* the guest sees the entry before the index */
 			_used.write<Used_queue::Idx>(_used_idx.idx());
 			memory_barrier();
 		}
