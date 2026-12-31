@@ -52,6 +52,7 @@ class Vmm::Virtio_sound : public Virtio_device<Virtio_chain_queue, 4>
 			CHMAP_FL = 3, CHMAP_FR = 4,
 			MAX_CHANNELS = 2,
 			PIECE_US = 10*1000,  /* duration of one Play submission */
+			MAX_TX_BYTES = 256*1024,  /* of a buffer, more is not played */
 		};
 
 		struct Query    { uint32_t code, start_id, count, size; };
@@ -86,6 +87,7 @@ class Vmm::Virtio_sound : public Virtio_device<Virtio_chain_queue, 4>
 		{
 			Virtio_chain_queue::Index head;
 			int16_t const *frames      { nullptr };  /* interleaved */
+			unsigned       channels    { 0 };        /* when it was queued */
 			unsigned       num_frames  { 0 };
 			unsigned       played      { 0 };
 			size_t         size        { 0 };        /* of 'frames' */
@@ -192,8 +194,8 @@ class Vmm::Virtio_sound : public Virtio_device<Virtio_chain_queue, 4>
 
 			auto query = [&] (unsigned available, size_t item, auto const &fill) {
 				if (len < sizeof(Query) || req.query.size < item
-				 || req.query.start_id + req.query.count > available
-				 || sizeof(uint32_t) + req.query.count * req.query.size > sizeof(resp))
+				 || (uint64_t)req.query.start_id + req.query.count > available
+				 || (uint64_t)req.query.count * req.query.size > sizeof(resp) - sizeof(uint32_t))
 					return;
 				for (unsigned i = 0; i < req.query.count; i++)
 					fill(req.query.start_id + i, resp + sizeof(uint32_t) + i * req.query.size);
@@ -303,8 +305,10 @@ class Vmm::Virtio_sound : public Virtio_device<Virtio_chain_queue, 4>
 					total += r.num_bytes - s;
 				});
 
-				unsigned const frame = _streams[0].channels * 2;
-				b.num_frames = (unsigned)(total / frame);
+				b.channels = _streams[0].channels;
+
+				unsigned const frame = b.channels * 2;
+				b.num_frames = (unsigned)(min(total, (size_t)MAX_TX_BYTES) / frame);
 				if (b.num_frames) {
 					char *dst = (char *)_heap.alloc(b.num_frames * frame);
 					size_t off = 0; skip = sizeof(uint32_t);
@@ -365,8 +369,8 @@ class Vmm::Virtio_sound : public Virtio_device<Virtio_chain_queue, 4>
 
 			auto samples = [&] (unsigned channel, auto &submit) {
 				for (unsigned i = 0; i < n; i++) {
-					unsigned const ch = s.channels == 1 ? 0 : channel;
-					submit(float(b->frames[(first + i) * s.channels + ch]) / 32768.0f);
+					unsigned const ch = b->channels == 1 ? 0 : channel;
+					submit(float(b->frames[(first + i) * b->channels + ch]) / 32768.0f);
 				}
 			};
 
