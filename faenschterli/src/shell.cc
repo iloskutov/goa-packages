@@ -943,9 +943,10 @@ struct Faenschterli::Call : Overlay
 
 struct Faenschterli::Volume : Overlay
 {
-	lv_obj_t *_bar = nullptr;
+	lv_obj_t *_bar = nullptr, *_icon = nullptr;
 
-	int _level = 5;
+	int  _level = 0, _max = 1;
+	bool _call  = false;
 
 	using Overlay::Overlay;
 
@@ -968,25 +969,29 @@ struct Faenschterli::Volume : Overlay
 	{
 		lv_obj_t *card = _create_card(display);
 
-		lv_obj_t *icon = lv_label_create(card);
-		lv_obj_set_style_text_font(icon, &lv_font_montserrat_48, 0);
-		lv_label_set_text(icon, LV_SYMBOL_VOLUME_MAX);
+		_icon = lv_label_create(card);
+		lv_obj_set_style_text_font(_icon, &lv_font_montserrat_48, 0);
 
 		_bar = lv_bar_create(card);
 		lv_obj_set_height(_bar, 24);
 		lv_obj_set_flex_grow(_bar, 1);
-		lv_bar_set_range(_bar, 0, 10);
 
 		_button(card, LV_SYMBOL_MINUS, _down);
 		_button(card, LV_SYMBOL_PLUS,  _up);
 
-		level(_level);
+		level(_level, _max, _call);
 	}
 
-	void level(int level)
+	void level(int level, int max, bool call)
 	{
 		_level = level;
-		if (_bar) lv_bar_set_value(_bar, level, LV_ANIM_OFF);
+		_max   = max;
+		_call  = call;
+		if (!_bar)
+			return;
+		lv_label_set_text(_icon, call ? LV_SYMBOL_CALL : LV_SYMBOL_VOLUME_MAX);
+		lv_bar_set_range(_bar, 0, max);
+		lv_bar_set_value(_bar, level, LV_ANIM_OFF);
 	}
 };
 
@@ -1003,6 +1008,7 @@ struct Faenschterli::Main : Action
 	Attached_rom_dataspace _network_rom       { _env, "network_state" };
 	Attached_rom_dataspace _settings_rom      { _env, "settings" };
 	Attached_rom_dataspace _battery_rom       { _env, "battery" };
+	Attached_rom_dataspace _volume_request    { _env, "volume_request" };
 
 	/* the names of the numbers telephony reports */
 	Contacts::Rom _contacts { _env };
@@ -1042,6 +1048,7 @@ struct Faenschterli::Main : Action
 	Expanding_reporter _focus_reporter { _env, "focus_request", "focus_request" };
 	Expanding_reporter _apps_reporter  { _env, _names ? "apps" : "config", "apps" };
 	Expanding_reporter _volume_reporter { _env, "volume",       "volume" };
+	Expanding_reporter _levels_reporter { _env, "volume",       "levels" };
 	Expanding_reporter _call_action     { _env, "call_action",  "call_action" };
 	Expanding_reporter _ui_state        { _env, "ui_state",     "ui_state" };
 
@@ -1059,7 +1066,12 @@ struct Faenschterli::Main : Action
 	unsigned _call_seq           = 0;    /* of the last call_action */
 	bool     _answered           = false; /* the ringing call, on the card */
 	bool     _volume_shown       = false;
-	int      _volume_level       = 5;
+
+	/* steps of the volume of media and of a call, as audio_control has them */
+	enum { MAX_MEDIA_VOLUME = 15, MAX_CALL_VOLUME = 6 };
+
+	int _media_volume = 8;
+	int _call_volume  = 4;
 
 	Lvgl_genode::Runtime _runtime { _env };
 
@@ -1129,6 +1141,9 @@ struct Faenschterli::Main : Action
 
 	Signal_handler<Main> _contacts_handler {
 		_env.ep(), *this, &Main::_handle_contacts };
+
+	Signal_handler<Main> _volume_request_handler {
+		_env.ep(), *this, &Main::_handle_volume_request };
 
 	Signal_handler<Main> _network_handler {
 		_env.ep(), *this, &Main::_handle_network };
@@ -1547,6 +1562,67 @@ struct Faenschterli::Main : Action
 			_ringing = ringing;
 			_gen_rules();
 		}
+		_update_volume_bar();
+		_runtime.run();
+	}
+
+	/* ringing is no call yet, as for audio_control */
+	bool _in_call() const
+	{
+		Name const state = _call_state_rom.node().attribute_value("state", Name());
+		return state == "outbound" || state == "alerting" || state == "active";
+	}
+
+	void _update_volume_bar()
+	{
+		if (_in_call())
+			_volume.level(_call_volume, MAX_CALL_VOLUME, true);
+		else
+			_volume.level(_media_volume, MAX_MEDIA_VOLUME, false);
+	}
+
+	/* for audio_control (channel "volume") and for the Settings app */
+	void _gen_volume()
+	{
+		auto gen = [&] (Generator &g) {
+			g.attribute("media_volume", _media_volume);
+			g.attribute("volume",       _call_volume); };
+
+		_volume_reporter.generate(gen);
+		_levels_reporter.generate(gen);
+	}
+
+	void _set_volume(int media, int call)
+	{
+		_media_volume = max(0, min(int(MAX_MEDIA_VOLUME), media));
+		_call_volume  = max(0, min(int(MAX_CALL_VOLUME),  call));
+		log("faenschterli: volume media ", _media_volume, ", call ", _call_volume);
+		_update_volume_bar();
+		_gen_volume();
+	}
+
+	/* the sliders of the Settings app */
+	unsigned _volume_request_id = _volume_request.node().attribute_value("id", 0u);
+
+	void _handle_volume_request()
+	{
+		if (_runtime.in_lvgl()) {
+			Signal_transmitter(_volume_request_handler).submit();
+			return;
+		}
+		_volume_request.update();
+		Node const &request = _volume_request.node();
+		if (!request.has_type("volume"))
+			return;
+
+		/* the last request before the shell was started is done already */
+		unsigned const id = request.attribute_value("id", 0u);
+		if (id == _volume_request_id)
+			return;
+		_volume_request_id = id;
+
+		_set_volume(request.attribute_value("media_volume", _media_volume),
+		            request.attribute_value("volume",       _call_volume));
 		_runtime.run();
 	}
 
@@ -1595,11 +1671,10 @@ struct Faenschterli::Main : Action
 
 	void volume(int step) override
 	{
-		_volume_level = max(0, min(10, _volume_level + step));
-		_volume.level(_volume_level);
-		log("faenschterli: volume ", _volume_level);
-		_volume_reporter.generate([&] (Generator &g) {
-			g.attribute("level", _volume_level); });
+		if (_in_call())
+			_set_volume(_media_volume, _call_volume + step);
+		else
+			_set_volume(_media_volume + step, _call_volume);
 
 		_arm(_volume_timer, 3000);
 		if (!_volume_shown) {
@@ -1690,6 +1765,12 @@ struct Faenschterli::Main : Action
 			                  node.attribute_value("serial", 0u)); });
 		Signal_transmitter(_notifications_handler).submit();
 		_keys.input.sigh(_keys_handler);
+
+		/* a request from before the start is out of date, it does not count */
+		_volume_request.sigh(_volume_request_handler);
+		_update_volume_bar();
+		_gen_volume();
+
 		_gen_apps();
 		_update();
 	}

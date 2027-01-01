@@ -78,6 +78,8 @@ runtime | ram: 296M | caps: 1800 | binary: init
       + policy | label: wm -> resize_request          | report: layouter -> resize_request
       + policy | label: wm -> focus                   | report: layouter -> focus
       + policy | label: faenschterli -> window_list   | report: wm -> window_list
+      + policy | label: faenschterli -> volume_request | report: settings -> volume_request
+      + policy | label: settings -> volume            | report: faenschterli -> levels
 
   + start wm | caps: 200 | ram: 8M
     + provides
@@ -126,6 +128,8 @@ runtime | ram: 296M | caps: 1800 | binary: init
       + service ROM    | label: window_list   | + child report_rom
       + service Report | label: rules         | + child report_rom
       + service Report | label: focus_request | + child report_rom
+      + service ROM    | label: volume_request | + child report_rom
+      + service Report | label: levels        | + child report_rom
       + service ROM    | label: settings      | + parent | label: settings
       + service Gui    | label: keys          | + parent
       + service Gui                           | + child wm
@@ -142,6 +146,8 @@ runtime | ram: 296M | caps: 1800 | binary: init
       + service ROM    | label: settings         | + parent | label: settings
       + service ROM    | label: settings_answer  | + parent | label: settings_answer
       + service Report | label: settings_request | + parent | label: settings_request
+      + service ROM    | label: volume           | + child report_rom
+      + service Report | label: volume_request   | + child report_rom
       + service Gui                              | + child wm
       + any-service | + parent
 

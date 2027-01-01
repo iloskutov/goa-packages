@@ -50,8 +50,13 @@ Three components, LVGL clients of the window manager 'wm':
   front, with Accept and Reject reported as "call_action" ("call_action |
   seq: 1 | action: accept"), Accept bringing the Phone app to the front;
   and the volume control (level, minus and plus) for 3 s after a volume
-  key, global keys of the GUI server to the shell's session "keys". The
-  level is reported as "volume" ("volume | level: 6"), for a mixer.
+  key, global keys of the GUI server to the shell's session "keys". During
+  a call they change the call volume (0..6), otherwise that of media
+  (0..15). Both are reported as "volume", for audio_control, and as
+  "levels", for the Settings app, whose sliders come as ROM
+  "volume_request" of the same form:
+
+  ! volume | media_volume: 8 | volume: 4
 
   Config attributes: 'status_height', 'buttons_height', 'keyboard_height',
   'notification_height', 'volume_height' (pixels), 'volume_up_key' and
@@ -68,7 +73,8 @@ Three components, LVGL clients of the window manager 'wm':
   it out.
 
 :'faenschterli_settings': the Settings app, built in: Network & internet
-  (Wi-Fi with its access points and saved networks, mobile data) and
+  (Wi-Fi with its access points and saved networks, mobile data), Sound
+  (the volume of media and calls, which the shell keeps) and
   About phone, as in Android's Settings. It changes nothing itself but
   asks MüesliOS's manager Chacheli through the settings channels: the ROMs
   'settings' (what it shows) and 'settings_answer' (the answers), the

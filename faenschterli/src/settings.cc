@@ -8,9 +8,11 @@
  * (Wi-Fi and mobile data with their switches), Location (the GNSS
  * switch and what the apps use: the cells or GNSS), Wi-Fi (the switch, the
  * access points, the saved networks), Display (the screen timeout: no touch
- * and no key for that long turn the panel off and lock) and About phone. What they show comes
- * from Chacheli's ROM "settings"; a switch or a tap reports a request
- * "settings_request" (the protocol of lf's requests: an id above the
+ * and no key for that long turn the panel off and lock), Sound (the volume
+ * of media and of calls) and About phone. The volume is the shell's: its
+ * ROM "volume" has the levels, the report "volume_request" the sliders'.
+ * What the other pages show comes from Chacheli's ROM "settings"; a
+ * switch or a tap reports a request "settings_request" (the protocol of lf's requests: an id above the
  * highest one answered, an action), whose answer comes in the ROM
  * "settings_answer". A failed request is shown for a few seconds at the
  * bottom, and the pages show the state of "settings" again; after a done
@@ -59,8 +61,10 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 	Genode::Attached_rom_dataspace _ttf;
 	Genode::Attached_rom_dataspace _state  { _env, "settings" };
 	Genode::Attached_rom_dataspace _answer { _env, "settings_answer" };
+	Genode::Attached_rom_dataspace _volume { _env, "volume" };
 
 	Genode::Expanding_reporter _request { _env, "request", "settings_request" };
+	Genode::Expanding_reporter _volume_request { _env, "volume", "volume_request" };
 
 	Id _id      = 0;   /* of the last request */
 	Id _pending = 0;   /* the request whose answer is awaited, 0 if none */
@@ -188,13 +192,14 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 	lv_obj_t *_screen = nullptr;
 	lv_obj_t *_home = nullptr, *_network = nullptr, *_wifi = nullptr,
 	         *_saved = nullptr, *_display = nullptr, *_about = nullptr,
-	         *_location = nullptr;
+	         *_location = nullptr, *_sound = nullptr;
 
 	lv_obj_t *_current = nullptr;
 
 	void _show(lv_obj_t *page)
 	{
-		lv_obj_t *pages[] = { _home, _network, _wifi, _saved, _display, _about, _location };
+		lv_obj_t *pages[] = { _home, _network, _wifi, _saved, _display, _about, _location,
+		                      _sound };
 		for (lv_obj_t *p : pages)
 			lv_obj_set_hidden(p, p != page);
 		_current = page;
@@ -226,6 +231,7 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 	static void _go_display(lv_event_t *e) { _main(e)._show(_main(e)._display); }
 	static void _go_about  (lv_event_t *e) { _main(e)._show(_main(e)._about); }
 	static void _go_location(lv_event_t *e) { _main(e)._show(_main(e)._location); }
+	static void _go_sound  (lv_event_t *e) { _main(e)._show(_main(e)._sound); }
 
 	/**
 	 * A full-screen page with a title, a back button unless 'back' is
@@ -569,6 +575,7 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 		_home_network = _row(content, LV_SYMBOL_WIFI,     "Network & internet", false, _go_network);
 		_home_location = _row(content, LV_SYMBOL_GPS,     "Location",           false, _go_location);
 		_home_display = _row(content, LV_SYMBOL_EYE_OPEN, "Display",            false, _go_display);
+		_row(content, LV_SYMBOL_VOLUME_MAX, "Sound", false, _go_sound);
 		_home_about   = _row(content, LV_SYMBOL_CALL,     "About phone",        false, _go_about);
 
 		_network = _page("Network & internet", _go_home, content);
@@ -986,6 +993,82 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 
 
 	/*
+	 * Sound
+	 */
+
+	lv_obj_t *_media_slider = nullptr, *_call_slider = nullptr;
+
+	unsigned _volume_request_id = 0;
+
+	static void _volume_changed(lv_event_t *e)
+	{
+		Main &main = _main(e);
+		lv_obj_t const * const slider = lv_event_get_target_obj(e);
+
+		main._volume_request.generate([&] (Genode::Generator &g) {
+			g.attribute("id", ++main._volume_request_id);
+			g.attribute(slider == main._media_slider ? "media_volume" : "volume",
+			            int(lv_slider_get_value(slider))); });
+	}
+
+	lv_obj_t *_slider(lv_obj_t *content, char const *symbol, char const *title, int max)
+	{
+		Row const row = _row(content, symbol, title, false, nullptr);
+
+		/* in place of the subtitle, with room for the knob */
+		lv_obj_set_hidden(row.subtitle, true);
+		lv_obj_t *texts = lv_obj_get_parent(row.title);
+		lv_obj_set_style_pad_row(texts, _px(40), 0);
+		lv_obj_set_style_pad_bottom(texts, _px(48), 0);
+		lv_obj_set_style_pad_hor(texts, _px(24), 0);
+
+		lv_obj_t *slider = lv_slider_create(texts);
+		lv_obj_set_width(slider, lv_pct(100));
+		lv_obj_set_height(slider, _px(24));
+		lv_obj_set_ext_click_area(slider, _px(40));
+		lv_slider_set_range(slider, 0, max);
+		lv_obj_add_event_cb(slider, _volume_changed, LV_EVENT_VALUE_CHANGED, this);
+		lv_group_remove_obj(slider);
+		return slider;
+	}
+
+	void _create_sound()
+	{
+		lv_obj_t *content = nullptr;
+		_sound = _page("Sound", _go_home, content);
+
+		/* the steps of the shell */
+		_media_slider = _slider(content, LV_SYMBOL_VOLUME_MAX, "Media volume", 15);
+		_call_slider  = _slider(content, LV_SYMBOL_CALL,       "Call volume",   6);
+
+		/* show the present levels */
+		Genode::Signal_transmitter(_volume_handler).submit();
+	}
+
+	void _handle_volume()
+	{
+		if (_runtime.in_lvgl()) {
+			Genode::Signal_transmitter(_volume_handler).submit();
+			return;
+		}
+		_volume.update();
+
+		/* a slider under the finger is ahead of the shell */
+		auto show = [&] (lv_obj_t *slider, char const *attr) {
+			if (slider && !lv_slider_is_dragged(slider))
+				lv_slider_set_value(slider, _volume.node().attribute_value(attr, 0),
+				                    LV_ANIM_OFF); };
+
+		show(_media_slider, "media_volume");
+		show(_call_slider,  "volume");
+		_runtime.run();
+	}
+
+	Genode::Signal_handler<Main> _volume_handler {
+		_env.ep(), *this, &Main::_handle_volume };
+
+
+	/*
 	 * About phone
 	 */
 
@@ -1076,6 +1159,7 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 		_create_home();
 		_create_wifi();
 		_create_display();
+		_create_sound();
 		_create_about();
 		_create_ask();
 		_create_offer();
@@ -1114,12 +1198,14 @@ struct Faenschterli_settings::Main : Lvgl_genode::Window::Ui
 	{
 		_state.sigh(_state_handler);
 		_answer.sigh(_answer_handler);
+		_volume.sigh(_volume_handler);
 
 		/* a restarted app continues above the ids answered */
 		_id = _highest_answered();
 
 		/* a change before the signal handlers were installed */
 		_handle_state();
+		_handle_volume();
 	}
 
 	Main(Main const &) = delete;
