@@ -1184,7 +1184,54 @@ struct Faenschterli::Main : Action
 		}
 		_settings_rom.update();
 		_status.gnss(_settings_rom.node());
+		_settings_rom.node().with_sub_node("apps",
+			[&] (Node const &apps) { _handle_apps(apps); },
+			[&]                    { _refused_id = 0; });
 		_runtime.run();
+	}
+
+	/*
+	 * The apps the system closes, to make room for others or for 'lf apps
+	 * stop', and the last one it did not start for want of memory:
+	 *
+	 *   + apps
+	 *     + close   | name: comaps
+	 *     + refused | name: ladybird | id: 2
+	 *
+	 * An app stays in 'close' until the report 'apps' has it no more.
+	 */
+	unsigned _refused_id = 0;
+
+	static unsigned _refused(Node const &apps)
+	{
+		unsigned id = 0;
+		apps.with_optional_sub_node("refused", [&] (Node const &node) {
+			id = node.attribute_value("id", 0u); });
+		return id;
+	}
+
+	void _handle_apps(Node const &apps)
+	{
+		apps.for_each_sub_node("close", [&] (Node const &node) {
+			int const i = _app_index(node.attribute_value("name", Name()));
+			if (i >= 0)
+				stop(unsigned(i)); });
+
+		if (_refused(apps) == _refused_id)
+			return;
+		_refused_id = _refused(apps);
+
+		apps.with_optional_sub_node("refused", [&] (Node const &node) {
+			int const i = _app_index(node.attribute_value("name", Name()));
+			if (i < 0)
+				return;
+			log("faenschterli: not enough memory for ", _catalog.apps[i].name);
+			_notification_app   = i;
+			_notification_shown = true;
+			_notification.show(_catalog.apps[i], "Not enough memory",
+			                   "Close another app and try again");
+			_arm(_notification_timer, 5000); });
+		_gen_rules();
 	}
 
 	/*
@@ -1727,8 +1774,11 @@ struct Faenschterli::Main : Action
 		app.running = false;
 		log("faenschterli: stop ", app.name);
 
-		if (_front == int(i))
+		if (_front == int(i)) {
 			_front = -1;
+			if (_page == Page::NONE)
+				_page = Page::LAUNCHER;
+		}
 
 		_gen_apps();
 		_pages.update_running();
@@ -1755,6 +1805,9 @@ struct Faenschterli::Main : Action
 		_network_rom      .sigh(_network_handler);
 		_handle_network();
 		_settings_rom     .sigh(_settings_handler);
+		/* a start refused before is out of date */
+		_settings_rom.node().with_optional_sub_node("apps", [&] (Node const &apps) {
+			_refused_id = _refused(apps); });
 		_handle_settings();
 		_battery_rom      .sigh(_battery_handler);
 		_handle_battery();
