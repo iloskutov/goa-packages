@@ -1,2 +1,2 @@
-app | title: CoMaps | color: #2e7d32
+app | title: CoMaps | color: #2e7d32 | ram: 384M | max_ram: 1600M | caps: 1000 | max_caps: 6000
 -
