@@ -17,6 +17,7 @@
 #include <input/event.h>
 #include <input_session/client.h>
 #include <gui_session/gui_session.h>
+#include <timer_session/connection.h>
 #include <virtio_device.h>
 
 namespace Vmm {
@@ -95,6 +96,17 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 		bool const _touch;
 		bool const _focus_sleep;   /* KEY_SLEEP/KEY_WAKEUP on focus changes */
 
+		/*
+		 * The sleep key waits: a touch of another window, as the shell's
+		 * volume control, takes the focus for a moment only
+		 */
+		enum { SLEEP_DELAY_US = 1000*1000 };
+
+		Timer::Connection _sleep_timer { _env };
+
+		bool _sleep_pending { false };
+		bool _asleep        { false };
+
 		enum { SLOTS = 10 };
 
 		bool     _contact[SLOTS] { };
@@ -135,6 +147,7 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 		}
 
 		Cpu::Signal_handler<Virtio_input_device> _handler;
+		Cpu::Signal_handler<Virtio_input_device> _sleep_handler;
 
 		struct Virtio_input_event : Mmio<8>
 		{
@@ -305,6 +318,17 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 				dev(device) { }
 		} _config_area{ *this };
 
+		/* a key pressed and released */
+		void _queue_press(Input::Keycode key)
+		{
+			using namespace Linux_evdev;
+
+			for (int press = 1; press >= 0; press--) {
+				_queue_event(EV_KEY, (uint16_t)key, press);
+				_queue_event(EV_SYNC, 0, 0);
+			}
+		}
+
 		/* the evdev events of a Genode event, to '_pending' */
 		void _translate(Input::Event const &event)
 		{
@@ -327,14 +351,18 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 
 			/*
 			 * Without the keyboard focus (another app in front, the
-			 * screen locked or off) the guest goes to sleep as at its power
-			 * key, and wakes up with the focus
+			 * screen locked or off) for a while, the guest goes to sleep as
+			 * at its power key, and wakes up with the focus
 			 */
-			if (_focus_sleep && (event.focus_enter() || event.focus_leave())) {
-				Input::Keycode const k = event.focus_enter() ? Input::KEY_WAKEUP
-				                                             : Input::KEY_SLEEP;
-				key(k, true);
-				key(k, false);
+			if (_focus_sleep && event.focus_leave() && !_asleep) {
+				_sleep_pending = true;
+				_sleep_timer.trigger_once(SLEEP_DELAY_US);
+			}
+			if (_focus_sleep && event.focus_enter()) {
+				if (!_sleep_pending)
+					_queue_press(Input::KEY_WAKEUP);
+				_sleep_pending = false;
+				_asleep        = false;
 			}
 
 			event.handle_press([&] (Input::Keycode k, Genode::Codepoint) {
@@ -434,7 +462,23 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 		/* entrypoint context, the only one that talks to the GUI server */
 		void _handle_input_signal()
 		{
+			Genode::Mutex::Guard guard(_mutex);
+
 			_update_window();
+			_handle_input();
+		}
+
+		/* the focus did not come back in time */
+		void _handle_sleep_timer()
+		{
+			Genode::Mutex::Guard guard(_mutex);
+
+			if (!_sleep_pending)
+				return;
+
+			_sleep_pending = false;
+			_asleep        = true;
+			_queue_press(Input::KEY_SLEEP);
 			_handle_input();
 		}
 
@@ -477,9 +521,11 @@ class Vmm::Virtio_input_device : public Virtio_device<Virtio_split_queue, 2>
 			_env(env), _heap(heap), _input(gui.input), _touch(touch),
 			_focus_sleep(focus_sleep),
 			_gui(gui), _configured(area),
-			_handler(cpu, env.ep(), *this, &Virtio_input_device::_handle_input_signal)
+			_handler(cpu, env.ep(), *this, &Virtio_input_device::_handle_input_signal),
+			_sleep_handler(cpu, env.ep(), *this, &Virtio_input_device::_handle_sleep_timer)
 		{
 			_input.sigh(_handler);
+			_sleep_timer.sigh(_sleep_handler);
 		}
 };
 
