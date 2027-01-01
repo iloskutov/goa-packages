@@ -1,2 +1,2 @@
-app | title: VM | color: #546e7a
+app | title: VM | color: #546e7a | keep_running: yes
 -
