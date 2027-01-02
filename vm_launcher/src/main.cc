@@ -7,7 +7,8 @@
  * (README), and runs in a sandbox (Genode's sandbox library): 'fs_rom'
  * for the kernel and initrd files, a 'vfs_block' per disk, 'log_terminal'
  * for the consoles, and the VMM with the matching config. A changed
- * description restarts them all.
+ * description restarts them all. If the VMM asks for more RAM (GPU memory
+ * of the guest), the launcher passes it on, and the request to its parent.
  */
 
 /*
@@ -58,8 +59,23 @@ struct Vm_launcher::Main : Sandbox::State_handler
 	enum : uint64_t { OWN_RAM = 16ull << 20, ROM_RAM = 32ull << 20,
 	                  DISK_RAM = 12ull << 20, CONSOLE_RAM = 2ull << 20 };
 
-	/* the RAM of the install */
-	uint64_t const _ram_quota = _env.pd().stats().ram.limit.value;
+	/* the RAM of the install, and what the parent granted later */
+	uint64_t _ram_quota = _env.pd().stats().ram.limit.value;
+
+	/* a request for more was sent to the parent and is not answered yet */
+	bool _ram_requested = false;
+
+	/* least amount the VMM's quota is raised by */
+	enum : uint64_t { RAM_STEP = 64ull << 20 };
+
+	Signal_handler<Main> _resource_avail_handler {
+		_env.ep(), *this, &Main::_handle_resource_avail };
+
+	void _handle_resource_avail()
+	{
+		_ram_requested = false;
+		handle_sandbox_state();
+	}
 
 	/* bumped with each description, restarts the children */
 	unsigned _version = 0;
@@ -263,9 +279,12 @@ struct Vm_launcher::Main : Sandbox::State_handler
 		});
 	}
 
-	void _gen_vmm(Generator &g, Node const &vm) const
+	static Number_of_bytes _guest_ram(Node const &vm) {
+		return vm.attribute_value("ram", Number_of_bytes(512*1024*1024)); }
+
+	uint64_t _vmm_ram(Node const &vm) const
 	{
-		Number_of_bytes const ram      = vm.attribute_value("ram", Number_of_bytes(512*1024*1024));
+		Number_of_bytes const ram      = _guest_ram(vm);
 		Number_of_bytes const min_overhead = _config.node().attribute_value("vmm_ram",
 		                                                                Number_of_bytes(128*1024*1024));
 
@@ -281,17 +300,22 @@ struct Vm_launcher::Main : Sandbox::State_handler
 
 		uint64_t const overhead = max(uint64_t(min_overhead),
 		                              _ram_quota > others + ram ? _ram_quota - others - ram : 0);
+		return ram + overhead;
+	}
+
+	void _gen_vmm(Generator &g, Node const &vm) const
+	{
 		g.node("start", [&] {
 			g.attribute("name", "vmm");
 			g.attribute("caps", _config.node().attribute_value("vmm_caps", 4000U));
-			g.attribute("ram", Text(uint64_t(ram + overhead)));
+			g.attribute("ram", Text(_vmm_ram(vm)));
 			g.attribute("version", _version);
 			g.node("config", [&] {
 				vm.with_optional_sub_node("kernel", [&] (Node const &k) {
 					g.attribute("kernel_rom", _rom_label(k)); });
 				vm.with_optional_sub_node("initrd", [&] (Node const &i) {
 					g.attribute("initrd_rom", _rom_label(i)); });
-				g.attribute("ram_size", Text(uint64_t(ram)));
+				g.attribute("ram_size", Text(uint64_t(_guest_ram(vm))));
 				g.attribute("cpu_count", vm.attribute_value("cpus", 1U));
 				g.attribute("cpu_first", vm.attribute_value("first_cpu", 0U));
 				g.attribute("cpu_type", vm.attribute_value("cpu_type", Name("arm,cortex-a53")));
@@ -362,9 +386,38 @@ struct Vm_launcher::Main : Sandbox::State_handler
 	}
 
 	/**
+	 * Raise the VMM's quota by what it requests, once the launcher has it
+	 */
+	void _handle_vmm_request(Node const &ram)
+	{
+		uint64_t const requested = ram.attribute_value("requested", Number_of_bytes()),
+		               wanted    = ram.attribute_value("assigned",  Number_of_bytes()) + requested,
+		               avail     = _env.pd().stats().ram.avail().value;
+
+		uint64_t granted = 0;
+		_with_description([&] (Node const &vm) { granted = _vmm_ram(vm); });
+
+		if (!granted || granted >= wanted)
+			return;   /* on its way */
+
+		uint64_t const missing = max(wanted - granted, uint64_t(RAM_STEP));
+
+		if (avail < missing + OWN_RAM/2) {
+			if (_ram_requested)
+				return;
+			_ram_requested = true;
+			_env.parent().resource_request(Parent::Resource_args(
+				String<64>("ram_quota=", missing + OWN_RAM/2 - avail).string()));
+			return;
+		}
+		_ram_quota += missing;
+		_apply();
+	}
+
+	/**
 	 * Sandbox::State_handler
 	 *
-	 * A child that asks for more RAM or caps than its start node has
+	 * Another child that asks for more RAM or caps than its start node has
 	 * waits forever: tell which one, once per request.
 	 */
 	void handle_sandbox_state() override
@@ -378,14 +431,22 @@ struct Vm_launcher::Main : Sandbox::State_handler
 					static char const * const types[] { "ram", "caps" };
 					for (char const *type : types)
 						child.with_optional_sub_node(type, [&] (Node const &node) {
-							if (node.has_attribute("requested"))
+							if (!node.has_attribute("requested"))
+								return;
+							if (name == "vmm" && type == types[0])
+								_handle_vmm_request(node);
+							else
 								warning(name, " waits for more ", type, ": requested ",
 								        node.attribute_value("requested", Name()),
 								        ", has ", node.attribute_value("quota", Name())); }); }); },
 			[&] (auto) { });
 	}
 
-	Main(Env &env) : _env(env) { _apply(); }
+	Main(Env &env) : _env(env)
+	{
+		_env.parent().resource_avail_sigh(_resource_avail_handler);
+		_apply();
+	}
 };
 
 

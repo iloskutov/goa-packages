@@ -1,2 +1,2 @@
-app | title: VM | color: #546e7a | keep_running: yes
+app | title: VM | color: #546e7a | max_ram: 4G | keep_running: yes
 -
