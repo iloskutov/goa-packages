@@ -80,7 +80,7 @@ ROMs 'modem_state', 'sms_request' of the Messages app, 'messages_view'
 !
 ! sms_config   the SMS part of the modem's config, for 'modem_link'
 
-A text holds up to 480 bytes of UTF-8 (160 characters of the GSM alphabet);
+A text holds up to 1000 bytes of UTF-8 (500 characters of Cyrillic);
 a longer one is cut at a character. A chat is all messages of one
 subscriber, in whatever format the number comes ('079..', '+4179..'). A
 received message is acknowledged to the modem once it is stored. A message

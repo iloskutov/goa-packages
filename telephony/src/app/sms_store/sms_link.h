@@ -42,10 +42,10 @@ struct Telephony::Sms_link
 {
 	using Number       = Call_tracker::Number;
 	/*
-	 * A whole SMS as UTF-8: 160 characters of the GSM alphabet take up to 3
-	 * bytes each. A longer text is cut, at a character.
+	 * UTF-8, as much as 'rild_modem' takes and reports, several SMS. A
+	 * longer text is cut, at a character.
 	 */
-	using Text         = Genode::String<481>;
+	using Text         = Genode::String<1001>;
 	using Reason       = Genode::String<48>;
 	using Epoch        = Genode::String<32>;
 	using Network_time = Genode::String<32>;

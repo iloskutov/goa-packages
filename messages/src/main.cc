@@ -39,7 +39,7 @@ struct Messages_app::Main : Lvgl_genode::Window::Ui
 {
 	using Number = Genode::String<33>;
 	using Name   = Contacts::Name;      /* a contact's name, or a number */
-	using Text   = Genode::String<512>;
+	using Text   = Genode::String<1001>;
 
 	Genode::Env &_env;
 
@@ -222,6 +222,16 @@ struct Messages_app::Main : Lvgl_genode::Window::Ui
 		lv_textarea_set_text(main._input, "");
 		main._update_chat();
 		main._report_view();
+	}
+
+	/* as many bytes as 'sms_store' and the modem take */
+	static void _limit_length(lv_event_t *e)
+	{
+		lv_obj_t *input = lv_event_get_target_obj(e);
+
+		if (Genode::strlen(lv_textarea_get_text(input))
+		  + Genode::strlen((char const *)lv_event_get_param(e)) >= Text::capacity())
+			lv_textarea_set_insert_replace(input, "");
 	}
 
 	/* the list of chats, as 'sms_store' lists them */
@@ -436,8 +446,7 @@ struct Messages_app::Main : Lvgl_genode::Window::Ui
 		lv_textarea_set_one_line(_input, true);
 		lv_textarea_set_placeholder_text(_input, "Message");
 
-		/* one SMS; 'sms_store' takes 160 characters of whatever alphabet */
-		lv_textarea_set_max_length(_input, 160);
+		lv_obj_add_event_cb(_input, _limit_length, LV_EVENT_INSERT, nullptr);
 		lv_obj_set_flex_grow(_input, 1);
 		lv_obj_add_event_cb(_input, _send, LV_EVENT_READY, this);
 

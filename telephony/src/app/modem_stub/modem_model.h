@@ -36,7 +36,7 @@ namespace Modem_stub { struct Modem_model; }
 struct Modem_stub::Modem_model
 {
 	using Number   = Genode::String<33>;
-	using Text     = Genode::String<161>;
+	using Text     = Genode::String<1001>;
 	using Epoch    = Genode::String<32>;
 	using uint64_t = Genode::uint64_t;
 

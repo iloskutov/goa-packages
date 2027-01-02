@@ -351,8 +351,8 @@ struct Telephony::Main
 	Attached_rom_dataspace _ui_state      { _env, "ui_state" };
 	Attached_rom_dataspace _messages_view { _env, "messages_view" };
 
-	/* 300 messages of at most 480 bytes of text */
-	static constexpr size_t STORE_MAX = 256*1024;
+	/* 300 messages of at most 1000 bytes of text */
+	static constexpr size_t STORE_MAX = 384*1024;
 
 	Store_file _file { _root, _heap, "messages", "messages", STORE_MAX };
 
