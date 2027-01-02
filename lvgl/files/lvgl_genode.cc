@@ -65,12 +65,13 @@ void Lvgl_genode::Runtime::run()
 
 	/* drawing goes on: the next round at the next frame on screen */
 	_sync(pending && _flushed);
-	if (_synced) {
-		/* not from the timeout's handler, 'discard' would wait for it */
-		if (_timeout.scheduled())
-			_timeout.discard();
+	/*
+	 * A timeout of an earlier round stays, it costs one more round. To
+	 * discard it would wait forever if this is the handler of a timeout that
+	 * was scheduled anew before the handler ran.
+	 */
+	if (_synced)
 		return;
-	}
 
 	if (pending)
 		_timeout.schedule(Microseconds { 1000*uint64_t(next_ms ? next_ms : 1) });
