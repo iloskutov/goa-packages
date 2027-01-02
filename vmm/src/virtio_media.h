@@ -74,8 +74,7 @@ class Vmm::Virtio_media : public Virtio_device<Virtio_chain_queue, 2>
 			MAX_DIMENSION   = 4096,
 			CAPTURE_BUFFERS = 4,           /* V4L2_CID_MIN_BUFFERS_FOR_CAPTURE */
 			MAX_PAYLOAD     = 2048,        /* of an ioctl, without the command */
-			RAM_RESERVE     = 1024*1024,   /* kept free of buffers */
-			CAPS_RESERVE    = 100,
+			CAPS_RESERVE    = 100,   /* kept free of buffers */
 		};
 
 		/*
@@ -223,7 +222,7 @@ class Vmm::Virtio_media : public Virtio_device<Virtio_chain_queue, 2>
 			                sizeof(_config), dev.registers()) { }
 		} _config_area { *this };
 
-		bool _quota_available(size_t) const;
+		bool _caps_available() const;
 
 		Memory *_alloc_memory(uint32_t session_id, size_t size);
 		void    _free_memory(Memory &);

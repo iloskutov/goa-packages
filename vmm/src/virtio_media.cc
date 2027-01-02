@@ -541,7 +541,7 @@ struct Virtio_media::Session : Genode::Noncopyable
 
 	uint32_t _open_decoder()
 	{
-		if (!dev._quota_available(Vdec::RAM_QUOTA))
+		if (!dev._caps_available())
 			return E_NOMEM;
 
 		decoder.construct(dev._env, dev._decoder_label.string());
@@ -609,8 +609,8 @@ struct Virtio_media::Session : Genode::Noncopyable
 		unsigned const count = min(min(e.min_frames + SPARE_FRAMES, e.max_frames),
 		                           (unsigned)MAX_FRAMES);
 
-		if (!dev._quota_available(count*(luma + chroma))) {
-			_fail("no RAM or caps for the frames");
+		if (!dev._caps_available()) {
+			_fail("no caps for the frames");
 			return;
 		}
 
@@ -1004,19 +1004,20 @@ struct Virtio_media::Session : Genode::Noncopyable
  ** Memory **
  ************/
 
-bool Virtio_media::_quota_available(size_t size) const
+/*
+ * RAM is not checked: an allocation beyond the quota asks the parent and
+ * waits, as for the GPU buffers of the guest. These use up what is free, so
+ * there is hardly ever enough for a decoder without asking.
+ */
+bool Virtio_media::_caps_available() const
 {
-	Pd_session::Stats const stats = _env.pd().stats();
-
-	return stats.ram.avail().value  >= size + RAM_RESERVE
-	    && stats.caps.avail().value >= CAPS_RESERVE;
+	return _env.pd().stats().caps.avail().value >= CAPS_RESERVE;
 }
 
 
 Virtio_media::Memory *Virtio_media::_alloc_memory(uint32_t session_id, size_t size)
 {
-	/* an allocation beyond the quotas would block the VMM */
-	if (!_quota_available(size))
+	if (!_caps_available())
 		return nullptr;
 
 	return _shm.alloc_aligned(size, { .log2 = PAGE_SIZE_LOG2 }).convert<Memory *>(
@@ -1096,7 +1097,7 @@ Virtio_media::Session *Virtio_media::_session(uint32_t id) {
 
 uint32_t Virtio_media::_open(uint32_t &id)
 {
-	if (!_quota_available(sizeof(Session)))
+	if (!_caps_available())
 		return E_NOMEM;
 
 	for (id = 0; id < MAX_SESSIONS; id++)
