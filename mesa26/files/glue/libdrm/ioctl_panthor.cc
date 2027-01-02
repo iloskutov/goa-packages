@@ -197,6 +197,7 @@
 #include <base/trace/events.h>
 #include <gpu_session/connection.h>
 #include <gpu/panthor_session.h>
+#include <parent/client.h>
 #include <util/reconstructible.h>
 
 #include <vfs_gpu.h>
@@ -634,24 +635,83 @@ struct Panthor_drm::Device
 			return LX_ENOMEM;
 		}
 
-		stats.executes++;
+		for (bool paid = true;;) {
 
-		try {
-			(void)_gpu->execute(_exchange_id, 0);
-		} catch (Gpu::Session::Invalid_state) {
-			error("libdrm26: 'execute' refused the message");
-			return LX_EPROTO;
+			stats.executes++;
+
+			try {
+				(void)_gpu->execute(_exchange_id, 0);
+			} catch (Gpu::Session::Invalid_state) {
+				error("libdrm26: 'execute' refused the message");
+				return LX_EPROTO;
+			}
+
+			_await();
+
+			/*
+			 * No 'complete': it only tells whether the message is still in
+			 * flight, which the state DONE in the buffer says as well (the
+			 * driver writes it last). It would cost a round trip per ioctl.
+			 */
+			int32_t const result = _header().result;
+
+			if (result != -LX_EDQUOT)
+				return result < 0 ? -result : 0;
+
+			if (!paid)
+				return LX_ENOMEM;
+
+			/*
+			 * The message is sent again even if nothing was paid: a job
+			 * submission does without the quota then.
+			 */
+			paid = _pay((size_t)_header().flush_id*1024);
+			_header().state = Header::NEW;
+		}
+	}
+
+	/* false after the parent did not grant quota, it is not awaited again */
+	bool _may_grow = true;
+
+	/**
+	 * Pay for GPU memory: upgrade the Gpu session by 'amount'
+	 *
+	 * If the component lacks the quota, its parent is asked for it, as for
+	 * any other memory, but not awaited forever as by 'Env::upgrade': Mesa
+	 * can handle ENOMEM.
+	 */
+	bool _pay(size_t amount)
+	{
+		enum { RESERVE = 1024*1024, POLL_US = 10*1000, WAIT_US = 5*1000*1000 };
+
+		auto lacking = [&] () -> size_t {
+			size_t const avail = _env.pd().stats().ram.avail().value;
+			return amount + RESERVE > avail ? amount + RESERVE - avail : 0; };
+
+		size_t lacks = lacking();
+
+		if (lacks && _may_grow) {
+			/* the one of 'Env::parent' waits for the answer */
+			static_cast<Genode::Parent_client &>(_env.parent())
+				.Genode::Parent_client::resource_request(
+				Genode::Parent::Resource_args(Genode::String<64>("ram_quota=", lacks).string()));
+
+			for (unsigned us = 0; lacks && us < WAIT_US; us += POLL_US) {
+				usleep(POLL_US);
+				lacks = lacking();
+			}
 		}
 
-		_await();
+		_may_grow = !lacks;
 
-		/*
-		 * No 'complete': it only tells whether the message is still in
-		 * flight, which the state DONE in the buffer says as well (the
-		 * driver writes it last). It would cost a round trip per ioctl.
-		 */
-		int32_t const result = _header().result;
-		return result < 0 ? -result : 0;
+		if (lacks) {
+			Genode::warning("libdrm26: no RAM quota for ", amount/1024,
+			                "K of GPU memory, ", lacks/1024, "K too little");
+			return false;
+		}
+
+		_gpu->upgrade_ram(amount);
+		return true;
 	}
 
 	/**
