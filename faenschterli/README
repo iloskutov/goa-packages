@@ -93,7 +93,14 @@ Three components, LVGL clients of the window manager 'wm':
   session, so they reach the focused app as a hardware keyboard's would.
   A key is sent when the finger leaves it: while a finger is down, the GUI
   server gives all input to the touched window (the keyboard), so a held
-  key cannot repeat into the app.
+  key cannot repeat into the app. Its config lists the layouts ("en" and
+  "ru" exist, only "en" without any). With more than one, the key at the
+  bottom left shows the next one and switches to it:
+
+  ! + layout en
+  ! + layout ru
+
+  The keys are drawn in Liberation Sans ('LiberationSans-Regular.ttf').
 
 Requirements of the GUI server: the domain of the desktop needs 'focus:
 transient' (a touch focuses a window only while it lasts), and the

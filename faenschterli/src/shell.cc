@@ -1024,7 +1024,7 @@ struct Faenschterli::Main : Action
 
 	unsigned const _status_height   = _config_node.attribute_value("status_height",   64u);
 	unsigned const _buttons_height  = _config_node.attribute_value("buttons_height",  110u);
-	unsigned const _keyboard_height = _config_node.attribute_value("keyboard_height", 440u);
+	unsigned const _keyboard_height = _config_node.attribute_value("keyboard_height", 528u);
 
 	unsigned const _notification_height = _config_node.attribute_value("notification_height", 220u);
 	unsigned const _volume_height       = _config_node.attribute_value("volume_height",       180u);

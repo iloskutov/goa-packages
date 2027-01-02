@@ -118,7 +118,7 @@ runtime | ram: 296M | caps: 1800 | binary: init
       + any-service | + parent
 
   + start faenschterli | caps: 400 | ram: 160M
-    + config | status_height: 72 | buttons_height: 110 | keyboard_height: 440
+    + config | status_height: 72 | buttons_height: 110 | keyboard_height: 528
              | runtime_label: | apps: names
       + builtin settings | title: Settings | color: #546e7a
       + libc    | stdout: /dev/log | stderr: /dev/log
@@ -154,6 +154,8 @@ runtime | ram: 296M | caps: 1800 | binary: init
   + start keyboard | caps: 300 | ram: 48M
     + binary faenschterli_keyboard
     + config
+      + layout en
+      + layout ru
       + libc    | stdout: /dev/log | stderr: /dev/log
       + pthread | placement: all-cpus
       + vfs     | + dir dev | + log
