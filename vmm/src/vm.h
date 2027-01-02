@@ -60,7 +60,21 @@ class Vmm::Vm
 		Attached_ram_dataspace   _vm_ram     { _env.ram(), _env.rm(),
 		                                       _config.ram_size(), CACHED };
 		Shared_buffers           _shared_buffers { _heap };
-		Ram                      _ram        { RAM_START, {_vm_ram.local_addr<char>(), _config.ram_size()}};
+
+		/* with a virtio device of type 'mem' */
+		Constructible<Extra_ram> _extra_ram {};
+
+		char *_init_extra_ram()
+		{
+			if (!_config.extra_ram_size())
+				return _vm_ram.local_addr<char>();
+			_extra_ram.construct(_env, _vm, _vm_ram.cap(), _config.ram_size(),
+			                     _config.extra_ram_size());
+			return _extra_ram->local_base();
+		}
+
+		Ram                      _ram        { RAM_START, {_init_extra_ram(), _config.ram_size()},
+		                                       _extra_ram.constructed() ? &*_extra_ram : nullptr };
 		Mmio_bus                 _bus {};
 		Gic                      _gic;
 		List<Cpu_entry>          _cpu_list {};

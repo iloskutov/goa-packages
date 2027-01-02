@@ -105,6 +105,19 @@ Terminal session of that label. The session exists while the guest has the
 port open, the bytes pass unchanged (virtio_terminal_port.h). Test:
 run/vmm_port_echo of the Genode repository 'muesli'.
 
+A device of 'type: mem' (virtio_mem.h) gives the guest 'size' more RAM
+after 'ram_size' (aligned to 128 MiB), in blocks of 4 MiB that the guest
+plugs and unplugs as the device asks it to. The size follows the RAM quota
+of the VMM: if the parent wants RAM back (yield request), the device asks
+the guest for it in steps of 64 MiB and frees the blocks, except for the
+last 64 MiB, which take Linux too long. With free quota (96 MiB are left to
+the rest of the VMM) the guest gets them again.
+Linux needs VIRTIO_MEM, MEMORY_HOTREMOVE and memhp_default_state=online_movable
+(or MHP_DEFAULT_ONLINE_TYPE_ONLINE_MOVABLE). The 2D GPU device cannot show
+buffers in this RAM, the virgl one can. Host test of the blocks:
+'c++ -std=c++20 -Isrc test/test_mem_blocks.cc && ./a.out', test with Linux:
+run/vmm_mem of the Genode repository repos/muesli.
+
 A device of 'type: media' is a virtio-media device with a V4L2 stateful
 decoder (H.264, HEVC, VP8, VP9 to NV12 or NM12), /dev/video0 of a Linux
 guest. Each decoding V4L2 session has a session of the service Vdec

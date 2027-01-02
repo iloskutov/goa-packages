@@ -49,7 +49,7 @@ class Vmm::Config
 
 			public:
 
-				enum Type { INVALID, CONSOLE, NET, BLOCK, GPU, INPUT, SOUND, GNSS, PORT, MEDIA };
+				enum Type { INVALID, CONSOLE, NET, BLOCK, GPU, INPUT, SOUND, GNSS, PORT, MEDIA, MEM };
 
 				enum { MMIO_SIZE = 0x200 };
 
@@ -79,6 +79,9 @@ class Vmm::Config
 				/* input: KEY_SLEEP when the GUI focus leaves, KEY_WAKEUP when it enters */
 				bool const focus_sleep;
 
+				/* mem: the RAM that the guest may give back, after 'ram_size' */
+				size_t const size;
+
 				static Type type_from_node(Node const &node)
 				{
 					Config::Name const type = node.attribute_value("type", Config::Name());
@@ -92,6 +95,7 @@ class Vmm::Config
 					if (type == "gnss")    return GNSS;
 					if (type == "port")    return PORT;
 					if (type == "media")   return MEDIA;
+					if (type == "mem")     return MEM;
 
 					return INVALID;
 				}
@@ -163,6 +167,16 @@ class Vmm::Config
 		const char * bootargs()    const { return _bootargs.string();    }
 
 		size_t    ram_size()    const { return _ram_size;    }
+
+		/* of the first device of type 'mem', there can be one only */
+		size_t extra_ram_size() const
+		{
+			size_t result = 0;
+			_model.for_each([&] (Virtio_device const &dev) {
+				if (dev.type == Virtio_device::MEM && !result) result = dev.size; });
+			return result;
+		}
+
 		unsigned  cpu_count()   const { return _cpu_count;   }
 		unsigned  cpu_first()   const { return _cpu_first;   }
 		unsigned  gic_version() const { return _gic_version; }

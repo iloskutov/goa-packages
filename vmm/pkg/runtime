@@ -9,6 +9,7 @@ runtime | ram: 1G | caps: 6000 | binary: vm_launcher
   + nic
   + rtc
   + timer
+  + rm
   + rom    | label: location
   + report | name: location_request
   + terminal | name: sensors
