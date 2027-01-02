@@ -30,10 +30,16 @@ Description:
 ! + media video
 ! + rtc
 
-:vm: 'ram' of the guest (default 512M), 'cpus' (1), 'first_cpu' (0),
+:vm: 'ram' of the guest (default 512M), 'max_ram' (none), 'cpus' (1), 'first_cpu' (0),
   the host CPU of the first vCPU (the VMM's 'cpu_first'), 'cpu_type'
   (arm,cortex-a53), 'gic_version' (3) and 'exit_stats_s' (none) of the
-  VMM.
+  VMM. With 'max_ram', the guest has up to this much RAM and gives back
+  what is above 'ram' when the launcher's RAM quota is lowered, e.g.
+  'ram: 1280M | max_ram: 1792M'. It needs Linux with VIRTIO_MEM and
+  hotplugged memory online as movable (README of the project 'vmm'), and
+  the service RM. With 'sysctl.vm.watermark_scale_factor=200' in the
+  'cmdline', Linux keeps more pages free and gives RAM back without Android
+  killing the app in front.
 
 :kernel, initrd: a file of a file system, the kernel and the initrd of
   the guest. A file is on the file system 'vm' unless 'fs' names another
