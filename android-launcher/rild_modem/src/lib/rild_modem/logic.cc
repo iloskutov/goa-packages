@@ -192,25 +192,6 @@ namespace {
 		copy(mnc, buf, sizeof(buf));
 	}
 
-	/*
-	 * True if 'text' contains a character the GSM 03.38 default alphabet
-	 * (plus its extension table) cannot represent -- i.e. 'to_septets'
-	 * would have replaced it with '?'. Detected by round-tripping through
-	 * sms_pdu's own encoder/decoder rather than duplicating its table:
-	 * a faithful encode decodes back to the same (possibly truncated)
-	 * prefix; a lossy '?' substitution does not. A text that legitimately
-	 * contains '?' (septet 0x3F, itself round-trips to '?') is not a false
-	 * positive: it decodes back to the same '?', matching the original.
-	 */
-	bool gsm7_lossy(char const *text)
-	{
-		uint8_t septets[Modem::Sms::MAX_SEPTETS];
-		unsigned const n = Modem::Sms::to_septets(text, septets, sizeof(septets));
-		char back[Modem::Sms::MAX_SEPTETS + 1] { };
-		Modem::Sms::from_septets(septets, n, back, sizeof(back));
-		return ::strncmp(text, back, ::strlen(back)) != 0;
-	}
-
 	enum { NUMBER_MATCH_DIGITS = 9 };
 
 	/*
@@ -523,16 +504,39 @@ Logic::Sent_memory &Logic::_sent_alloc(unsigned id)
 
 
 /* false if as many sends as can be tracked are in flight */
-bool Logic::_start_send_pending(unsigned id)
+bool Logic::_start_send_pending(Config::Send const &s)
 {
 	for (unsigned i = 0; i < MAX_SENT; i++) {
-		if (_send_pending[i].active) continue;
-		_send_pending[i].active  = true;
-		_send_pending[i].id      = id;
-		_send_pending[i].sent_at = _now_ms();
+		Send_pending &p = _send_pending[i];
+		if (p.active) continue;
+		p.active = true;
+		p.id     = s.id;
+		p.part   = 0;
+		p.parts  = Modem::Sms::submit_parts(s.text);
+		copy(p.to,   s.to,   sizeof(p.to));
+		copy(p.text, s.text, sizeof(p.text));
+		_send_next_part(p);
 		return true;
 	}
 	return false;
+}
+
+
+void Logic::_send_next_part(Send_pending &p)
+{
+	p.part++;
+	p.sent_at = _now_ms();
+
+	uint8_t tpdu[Modem::Sms::MAX_TPDU];
+	unsigned const n = Modem::Sms::encode_submit(
+		p.to, p.text, uint8_t(p.id + p.part - 1), false, tpdu, sizeof(tpdu),
+		p.part, uint8_t(p.id));
+
+	char pdu_hex[2 * Modem::Sms::MAX_TPDU + 1];
+	to_hex(tpdu, n, pdu_hex, sizeof(pdu_hex));
+
+	/* empty SMSC PDU: use the SIM's default service centre */
+	_radio.send_sms("", pdu_hex, p.id);
 }
 
 
@@ -773,33 +777,15 @@ void Logic::_apply_sends(Config const &cfg)
 				/* longer than the config parser keeps (finding M2) */
 				mem->state = State::Sent::State::FAILED;
 				copy(mem->reason, "too long", sizeof(mem->reason));
-			} else if (gsm7_lossy(s.text)) {
-				mem->state = State::Sent::State::FAILED;
-				copy(mem->reason, "unsupported characters", sizeof(mem->reason));
 			} else {
-				uint8_t tpdu[Modem::Sms::MAX_TPDU];
-				bool truncated = false;
-				unsigned const n = Modem::Sms::encode_submit(
-					s.to, s.text, uint8_t(s.id & 0xff), false, tpdu, sizeof(tpdu), &truncated);
+				uint8_t address[Modem::Sms::MAX_TPDU];
 
-				if (n == 0) {
+				if (!Modem::Sms::encode_address(s.to, address, sizeof(address))) {
 					mem->state = State::Sent::State::FAILED;
 					copy(mem->reason, "bad number", sizeof(mem->reason));
-				} else if (truncated) {
+				} else if (!_start_send_pending(s)) {
 					mem->state = State::Sent::State::FAILED;
-					copy(mem->reason, "too long", sizeof(mem->reason));
-				} else {
-					char pdu_hex[2 * Modem::Sms::MAX_TPDU + 1];
-					to_hex(tpdu, n, pdu_hex, sizeof(pdu_hex));
-
-					if (!_start_send_pending(s.id)) {
-						mem->state = State::Sent::State::FAILED;
-						copy(mem->reason, "busy", sizeof(mem->reason));
-					} else {
-						/* empty SMSC PDU: use the SIM's default service centre */
-						_radio.send_sms("", pdu_hex, s.id);
-						mem->state = State::Sent::State::PENDING;
-					}
+					copy(mem->reason, "busy", sizeof(mem->reason));
 				}
 			}
 		}
@@ -1140,8 +1126,21 @@ void Logic::on_baseband(char const *version)
 
 void Logic::on_sms_sent(unsigned id, bool ok, int error)
 {
-	for (unsigned i = 0; i < MAX_SENT; i++)
-		if (_send_pending[i].active && _send_pending[i].id == id) _send_pending[i].active = false;
+	for (unsigned i = 0; i < MAX_SENT; i++) {
+		Send_pending &p = _send_pending[i];
+		if (p.id != id) continue;
+
+		/* not the last part: also a late answer to one given up is no success */
+		if (ok && p.part < p.parts) {
+			if (p.active) _send_next_part(p);
+			return;
+		}
+		p.active = false;
+	}
+
+	/* as above, if another message took the place in '_send_pending' */
+	if (Sent_memory const * const mem = _sent_find(id); ok && mem && mem->incomplete)
+		return;
 
 	State::Sent::State const new_state = ok ? State::Sent::State::SENT : State::Sent::State::FAILED;
 	char reason[32] { };
@@ -1900,6 +1899,7 @@ void Logic::tick()
 
 		if (Sent_memory *mem = _sent_find(sp.id)) {
 			mem->state = State::Sent::State::FAILED;
+			mem->incomplete = sp.part < sp.parts;
 			copy(mem->reason, "timeout", sizeof(mem->reason));
 		}
 		for (unsigned k = 0; k < _state.sent_count; k++) {

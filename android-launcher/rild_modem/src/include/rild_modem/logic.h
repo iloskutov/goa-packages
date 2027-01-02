@@ -319,11 +319,15 @@ class Rild_modem::Logic
 			char plmn[8]      { };
 		};
 
-		/* one in-flight sendSms, tracked only for its own timeout */
+		/* a message being sent, one part after the other */
 		struct Send_pending
 		{
 			unsigned      id      = 0;
-			unsigned long sent_at = 0;
+			unsigned long sent_at = 0;      /* of the current part */
+			unsigned      part    = 0;      /* in flight, counted from 1 */
+			unsigned      parts   = 0;
+			char          to[32]  { };
+			char          text[MAX_SMS_TEXT + 1] { };
 			bool          active  = false;
 		};
 
@@ -341,6 +345,7 @@ class Rild_modem::Logic
 			State::Sent::State state = State::Sent::State::PENDING;
 			char               reason[32] { };
 			bool               used  = false;
+			bool               incomplete = false;   /* given up, parts were left */
 		};
 
 		enum { SENT_MEMORY = 64 };
@@ -514,7 +519,8 @@ class Rild_modem::Logic
 
 		Sent_memory *_sent_find(unsigned id);
 		Sent_memory &_sent_alloc(unsigned id);
-		bool _start_send_pending(unsigned id);
+		bool _start_send_pending(Config::Send const &);
+		void _send_next_part(Send_pending &);
 
 	public:
 

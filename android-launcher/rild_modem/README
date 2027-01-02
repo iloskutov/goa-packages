@@ -40,7 +40,11 @@ its libc, apart from 'cell_info_rate_ms' of the cell info below):
   end has seen, the component forgets them. 'epoch' is the epoch of the
   state report the front end took the ids from: with another epoch than
   the current one, 'acknowledged' counts as 0. A 'send' node sends a
-  message once per id.
+  message once per id. A text longer than one SMS (160 characters of
+  ASCII, of which [ ] { } | ^ ~ \ count twice, or 70 with a backtick or any
+  other character) goes as a concatenated message,
+  'sent' once all parts are. One of more than 1000 bytes of UTF-8 fails as
+  "too long".
 :data: The one mobile-data context. With 'active: yes' the data call for
   'apn' is set up as soon as the data domain is registered (while roaming
   only with 'roaming: yes', the default is "no") and torn down when the node

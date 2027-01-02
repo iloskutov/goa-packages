@@ -48,6 +48,16 @@ namespace {
 		}
 	}
 
+	/* 'to_septets' can express all of 'text' */
+	bool _gsm7(char const *text)
+	{
+		for (char const *c = text; *c; c++)
+			if (!_extension(*c)
+			 && (*c < 0x20 || *c > 0x7E || _basic[*c - 0x20] == 0xFF))
+				return false;
+		return true;
+	}
+
 	/*
 	 * Receive direction: the GSM 7-bit default alphabet as Unicode code
 	 * points (3GPP TS 23.038 6.2.1). 0x1B is the escape to the extension
@@ -211,6 +221,55 @@ unsigned Modem::Sms::to_septets(char const *text, uint8_t *out, unsigned cap,
 }
 
 
+unsigned Modem::Sms::to_ucs2(char const *text, uint8_t *out, unsigned cap,
+                      char const **rest)
+{
+	if (rest) *rest = text;
+	if (!text || !out) return 0;
+
+	unsigned n = 0;
+	for (uint8_t const *s = (uint8_t const *)text; *s; ) {
+
+		/* an incomplete sequence ends at the NUL at the latest */
+		unsigned const len = *s < 0x80           ? 1 :
+		                    (*s & 0xE0) == 0xC0 ? 2 :
+		                    (*s & 0xF0) == 0xE0 ? 3 :
+		                    (*s & 0xF8) == 0xF0 ? 4 : 0;
+
+		uint32_t cp = len == 1 ? *s : len ? *s & (0x7F >> len) : 0;
+		bool valid = len > 0;
+		for (unsigned i = 1; valid && i < len; i++) {
+			valid = (s[i] & 0xC0) == 0x80;
+			cp    = (cp << 6) | (s[i] & 0x3F);
+		}
+
+		/* overlong, a surrogate, or beyond Unicode */
+		static uint32_t const min[] { 0, 0, 0x80, 0x800, 0x10000 };
+		valid = valid && cp >= min[len] && cp <= 0x10FFFF
+		     && (cp < 0xD800 || cp > 0xDFFF);
+		if (!valid) cp = REPLACEMENT_CHAR;
+
+		unsigned const need = cp > 0xFFFF ? 4 : 2;
+		if (n + need > cap) break;
+
+		s += valid ? len : 1;
+		if (rest) *rest = (char const *)s;
+
+		auto put = [&] (uint32_t unit) {
+			out[n++] = (uint8_t)(unit >> 8);
+			out[n++] = (uint8_t)(unit & 0xFF); };
+
+		if (need == 4) {
+			put(0xD800 + ((cp - 0x10000) >> 10));
+			put(0xDC00 + ((cp - 0x10000) & 0x3FF));
+		} else {
+			put(cp);
+		}
+	}
+	return n;
+}
+
+
 unsigned Modem::Sms::pack7(uint8_t const *septets, unsigned n, uint8_t *out)
 {
 	if (!septets || !out) return 0;
@@ -264,21 +323,83 @@ unsigned Modem::Sms::encode_address(char const *number, uint8_t *out, unsigned c
 }
 
 
+namespace {
+
+	enum { UDH_OCTETS = 6, UDH_SEPTETS = 7 };   /* of a concatenated message */
+
+	/* encoded user data of one part */
+	struct Part
+	{
+		uint8_t  ud[Modem::Sms::MAX_UD];
+		unsigned udl;      /* TP-UDL: septets, or octets of UCS-2 */
+		unsigned octets;
+		char const *next;  /* rest of the text */
+	};
+
+	/* the longest prefix of 'text' that fits, never a part of a character */
+	Part _encode_part(char const *text, bool ucs2, bool header)
+	{
+		using namespace Modem::Sms;
+
+		Part p { };
+		unsigned const skip = !header ? 0 : ucs2 ? UDH_OCTETS : UDH_SEPTETS;
+
+		if (ucs2) {
+			p.udl = p.octets = skip + to_ucs2(text, p.ud + skip, MAX_UD - skip, &p.next);
+		} else {
+			/* the header takes the place of leading septets */
+			uint8_t septets[MAX_SEPTETS] { };
+			unsigned const n = to_septets(text, septets + skip, MAX_SEPTETS - skip);
+			p.udl    = skip + n;
+			p.octets = pack7(septets, p.udl, p.ud);
+
+			p.next = text;
+			for (unsigned i = 0; i < n; i++)
+				if (septets[skip + i] != ESCAPE_SEPTET) p.next++;
+		}
+		return p;
+	}
+}
+
+
+unsigned Modem::Sms::submit_parts(char const *text)
+{
+	if (!text) return 0;
+
+	bool const ucs2 = !_gsm7(text);
+	if (!*_encode_part(text, ucs2, false).next) return 1;
+
+	unsigned parts = 0;
+	for (; *text; parts++) text = _encode_part(text, ucs2, true).next;
+	return parts;
+}
+
+
 unsigned Modem::Sms::encode_submit(char const *number, char const *text,
                             uint8_t message_ref, bool status_report,
-                            uint8_t *out, unsigned cap, bool *truncated)
+                            uint8_t *out, unsigned cap,
+                            unsigned part, uint8_t concat_ref)
 {
-	if (truncated) *truncated = false;
 	if (!number || !text || !out) return 0;
 
-	uint8_t septets[MAX_SEPTETS];
-	unsigned const ns = to_septets(text, septets, MAX_SEPTETS, truncated);
+	unsigned const parts = submit_parts(text);
+	if (part < 1 || part > parts || parts > 255) return 0;
 
-	uint8_t ud[140];
-	unsigned const nud = pack7(septets, ns, ud);
+	bool const concat = parts > 1;
+	bool const ucs2   = !_gsm7(text);
 
-	/* first octet: MTI = SUBMIT, VPF = relative, optionally SRR */
-	uint8_t const first = (uint8_t)(0x11 | (status_report ? 0x20 : 0x00));
+	Part p = _encode_part(text, ucs2, concat);
+	for (unsigned i = 1; i < part; i++) p = _encode_part(p.next, ucs2, true);
+
+	if (concat) {
+		/* header length, element 0 (8-bit reference) of 3 octets */
+		uint8_t const udh[UDH_OCTETS] { 5, 0, 3, concat_ref, uint8_t(parts), uint8_t(part) };
+		for (unsigned i = 0; i < UDH_OCTETS; i++) p.ud[i] = udh[i];
+	}
+
+	/* first octet: MTI = SUBMIT, VPF = relative, optionally SRR, UDHI */
+	uint8_t const first = (uint8_t)(0x11 | (status_report ? 0x20 : 0x00)
+	                                     | (concat        ? 0x40 : 0x00));
 
 	unsigned n = 0;
 	if (cap < 2) return 0;
@@ -289,13 +410,13 @@ unsigned Modem::Sms::encode_submit(char const *number, char const *text,
 	if (na == 0) return 0;
 	n += na;
 
-	if (n + 4 + nud > cap) return 0;
+	if (n + 4 + p.octets > cap) return 0;
 	out[n++] = 0x00;          /* TP-PID  */
-	out[n++] = 0x00;          /* TP-DCS: GSM 7-bit default alphabet */
+	out[n++] = ucs2 ? 0x08 : 0x00;   /* TP-DCS: UCS-2 or GSM 7-bit */
 	out[n++] = 0xAA;          /* TP-VP:  relative, 4 days */
-	out[n++] = (uint8_t)ns;   /* TP-UDL in septets */
+	out[n++] = (uint8_t)p.udl;
 
-	for (unsigned i = 0; i < nud; i++) out[n++] = ud[i];
+	for (unsigned i = 0; i < p.octets; i++) out[n++] = p.ud[i];
 	return n;
 }
 

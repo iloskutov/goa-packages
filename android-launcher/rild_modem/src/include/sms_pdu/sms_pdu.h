@@ -5,9 +5,10 @@
  *
  * Freestanding (no Genode dependencies).
  *
- * Send side: encodes a single-part SMS-SUBMIT TPDU with the GSM 03.38
- * default alphabet, 7-bit packed, from ASCII text. Long messages are
- * truncated to one part (160 septets).
+ * Send side: encodes UTF-8 text as SMS-SUBMIT TPDUs, with the GSM 03.38
+ * default alphabet, 7-bit packed, for ASCII text, otherwise as UCS-2. A
+ * text longer than one SMS (160 septets or 70 UCS-2 characters) becomes a
+ * concatenated message of parts of 153 septets or 67 characters.
  *
  * Receive side (3GPP TS 23.040 / 23.038): decodes one SMS-DELIVER TPDU to
  * UTF-8 -- the GSM 7-bit default alphabet with its extension table, UCS-2
@@ -60,6 +61,15 @@ namespace Modem { namespace Sms {
 	unsigned pack7(uint8_t const *septets, unsigned n, uint8_t *out);
 
 	/*
+	 * UTF-8 to UCS-2 as SMS carries it (UTF-16BE, characters beyond U+FFFF
+	 * as surrogate pairs). An octet that is no valid UTF-8 becomes U+FFFD.
+	 * Returns the number of octets written, capped at cap at a character
+	 * boundary; 'rest' is set to the text that did not fit.
+	 */
+	unsigned to_ucs2(char const *text, uint8_t *out, unsigned cap,
+	                 char const **rest = nullptr);
+
+	/*
 	 * Encode a phone number as a TP-DA / TP-OA address field:
 	 * [digit count][TON/NPI][swapped BCD digits, high nibble 0xF padded].
 	 * A leading '+' selects international (0x91), otherwise unknown (0x81).
@@ -68,19 +78,27 @@ namespace Modem { namespace Sms {
 	unsigned encode_address(char const *number, uint8_t *out, unsigned cap);
 
 	/*
-	 * Build a complete SMS-SUBMIT TPDU.
+	 * Number of SMS the text needs
+	 */
+	unsigned submit_parts(char const *text);
+
+	/*
+	 * Build a complete SMS-SUBMIT TPDU of one part of the text, counted
+	 * from 1. The text goes as GSM 7-bit if 'to_septets' can express all
+	 * of it, otherwise as UCS-2. With more than one part, each has a header
+	 * with 'concat_ref', the same for all parts of a message.
 	 *
 	 * flags: TP-MTI=01 plus relative validity period, so the first octet is
 	 * 0x11 and a TP-VP octet (0xAA, 4 days) is emitted. Set status_report to
 	 * also request a delivery report (TP-SRR).
 	 *
-	 * Returns the TPDU length, or 0 if the number is invalid or cap is too
-	 * small. Sets truncated when the text did not fit in one part.
+	 * Returns the TPDU length, or 0 if the number is invalid, cap is too
+	 * small, or the text has no such part.
 	 */
 	unsigned encode_submit(char const *number, char const *text,
 	                       uint8_t message_ref, bool status_report,
 	                       uint8_t *out, unsigned cap,
-	                       bool *truncated = nullptr);
+	                       unsigned part = 1, uint8_t concat_ref = 0);
 
 	/*
 	 * Encode a service-centre number in the form SEND_SMS expects:

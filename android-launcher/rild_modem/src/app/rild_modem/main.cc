@@ -308,10 +308,11 @@ bool Rild_modem::parse_config(Node const &node, Config &cfg)
 			/* an over-long text is a request with an outcome, not a
 			 * malformed value: reported <sent state="failed" reason=
 			 * "too long"/> by the Logic */
-			Attr const text = send.attribute_value("text", Attr());
+			using Text = String<MAX_SMS_TEXT + 2>;
+			Text const text = send.attribute_value("text", Text());
 			if (chars(text) >= sizeof(s.text)) {
 				warning("rild_modem: config: <send id=\"", s.id, "\"> text too long (max ",
-				        sizeof(s.text) - 1, " characters), reported as failed");
+				        sizeof(s.text) - 1, " bytes), reported as failed");
 				s.too_long = true;
 			} else {
 				copy_cstring(s.text, text.string(), sizeof(s.text));

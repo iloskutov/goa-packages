@@ -22,7 +22,7 @@ namespace Rild_modem {
 
 	enum { MAX_RECEIVED = 32, MAX_SENT = 8, MAX_SENDS = 8 };
 
-	/* UTF-8 bytes of a received message's text; a longer (concatenated)
+	/* UTF-8 bytes of a message's text; a longer received (concatenated)
 	 * message is cut at a character boundary */
 	enum { MAX_SMS_TEXT = 1000 };
 
@@ -60,7 +60,7 @@ namespace Rild_modem {
 		{
 			unsigned id = 0;
 			char     to[32]   { };
-			char     text[161] { };
+			char     text[MAX_SMS_TEXT + 1] { };
 			bool     too_long = false;   /* text did not fit, reported "too long" */
 		};
 
@@ -159,7 +159,7 @@ namespace Rild_modem {
 
 			unsigned id    = 0;
 			State    state = State::PENDING;
-			char     reason[32] { };   /* fits "unsupported characters" */
+			char     reason[32] { };   /* empty: none */
 		};
 
 		Received received[MAX_RECEIVED] { };
