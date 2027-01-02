@@ -592,7 +592,7 @@ struct Faenschterli::Pages : Lvgl_genode::Window::Ui
 	void _tile(lv_obj_t *grid, unsigned index, App const &app)
 	{
 		lv_obj_t *tile = lv_obj_create(grid);
-		lv_obj_set_size(tile, lv_pct(45), LV_SIZE_CONTENT);
+		lv_obj_set_size(tile, lv_pct(33), LV_SIZE_CONTENT);   /* three in a row */
 		lv_obj_set_style_bg_opa(tile, LV_OPA_TRANSP, 0);
 		lv_obj_set_style_border_width(tile, 0, 0);
 		lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
@@ -632,8 +632,9 @@ struct Faenschterli::Pages : Lvgl_genode::Window::Ui
 		lv_obj_set_style_bg_opa(_grid, LV_OPA_TRANSP, 0);
 		lv_obj_set_style_border_width(_grid, 0, 0);
 		lv_obj_set_style_pad_all(_grid, 0, 0);
+		lv_obj_set_style_pad_column(_grid, 0, 0);
 		lv_obj_set_flex_flow(_grid, LV_FLEX_FLOW_ROW_WRAP);
-		lv_obj_set_flex_align(_grid, LV_FLEX_ALIGN_SPACE_EVENLY,
+		lv_obj_set_flex_align(_grid, LV_FLEX_ALIGN_START,
 		                      LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 		update_apps();
 
